@@ -43,8 +43,8 @@ struct LazyRaw[o: ImmOrigin, kind: RawKind](Deserializable, Movable):
         ), "LazyRaw requires a borrowing deserializer"
         return Self(rebind[Span[Byte, Self.o]](d.raw_bytes[Self.kind]()))
 
-    def as_slice(self) -> StringSlice[Self.o]:
-        return StringSlice(unsafe_from_utf8=self._data)
+    def as_slice(self) -> StringSpan[Self.o]:
+        return StringSpan(unsafe_from_utf8=self._data)
 
     def byte_length(self) -> Int:
         return len(self._data)
@@ -56,10 +56,10 @@ struct LazyRaw[o: ImmOrigin, kind: RawKind](Deserializable, Movable):
 def _borrow[
     kind: RawKind
 ](mut cursor: TextCursor) raises DeserializationError -> LazyRaw[
-    ImmutAnyOrigin, kind
+    ImmAnyOrigin, kind
 ]:
     var d = JsonDeserializer(cursor=Pointer(to=cursor))
-    return deserialize[LazyRaw[ImmutAnyOrigin, kind]](d)
+    return deserialize[LazyRaw[ImmAnyOrigin, kind]](d)
 
 
 def test_raw_bytes_str_keeps_quotes() raises:
@@ -144,10 +144,10 @@ def test_cursor_advances_past_borrowed_value() raises:
     var d = JsonDeserializer(cursor=Pointer(to=cursor))
     var st = d.begin_seq()
     _ = st.has_next()
-    var first = st.expect_element[LazyRaw[ImmutAnyOrigin, RawKind.Str]]()
+    var first = st.expect_element[LazyRaw[ImmAnyOrigin, RawKind.Str]]()
     assert_equal(String(first.as_slice()), String('"a"'))
     _ = st.has_next()
-    var second = st.expect_element[LazyRaw[ImmutAnyOrigin, RawKind.Str]]()
+    var second = st.expect_element[LazyRaw[ImmAnyOrigin, RawKind.Str]]()
     assert_equal(String(second.as_slice()), String('"b"'))
 
 

@@ -110,7 +110,7 @@ struct JsonStructSer[origin: MutOrigin](StructSerState):
     def serialize_field[
         T: AnyType, idx: Int
     ](
-        mut self, field_name: StringSlice, v: Some[AnyType]
+        mut self, field_name: StringSpan, v: Some[AnyType]
     ) raises SerializationError:
         if not self.first:
             self.out[] += ","
@@ -170,7 +170,7 @@ struct JsonSerializer[origin: MutOrigin](Serializer):
     ](mut self, v: Scalar[dt]) raises SerializationError:
         self.out[] += String(v)
 
-    def serialize_string(mut self, v: StringSlice) raises SerializationError:
+    def serialize_string(mut self, v: StringSpan) raises SerializationError:
         write_quoted(self.out[], v)
 
     def serialize_none(mut self) raises SerializationError:

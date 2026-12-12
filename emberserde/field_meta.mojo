@@ -125,7 +125,7 @@ def _word_eq[
 
 
 @always_inline
-def _eq_static[W: StaticString](name: StringSlice) -> Bool:
+def _eq_static[W: StaticString](name: StringSpan) -> Bool:
     comptime L = W.byte_length()
     if name.byte_length() != L:
         return False
@@ -156,7 +156,7 @@ def _eq_static[W: StaticString](name: StringSlice) -> Bool:
 # matches. Aliases are taken verbatim — `rename_all` does not reshape them,
 # mirroring serde. All candidate names are comptime-interned; the runtime work
 # is slice comparisons only.
-def name_matches[T: AnyType, i: Int](name: StringSlice) -> Bool:
+def name_matches[T: AnyType, i: Int](name: StringSpan) -> Bool:
     comptime if is_skipped[T, i]():
         return False
     if _eq_static[static_wire_name[T, i]()](name):
@@ -183,7 +183,7 @@ comptime UNKNOWN_FIELD = -1
 # the framework only ever sees the index.
 def field_index[
     T: AnyType
-](name: StringSlice) raises DeserializationError -> Int:
+](name: StringSpan) raises DeserializationError -> Int:
     comptime for i in range(reflect[T].field_count()):
         if name_matches[T, i](name):
             return i

@@ -289,7 +289,7 @@ def _name_end(b: Span[Byte, _], i: Int, end: Int) -> Int:
     return j
 
 
-def _is_ncname(s: StringSlice) -> Bool:
+def _is_ncname(s: StringSpan) -> Bool:
     var b = s.as_bytes()
     if len(b) == 0 or _name_end(b, 0, len(b)) != len(b):
         return False
@@ -300,11 +300,11 @@ def _is_ncname(s: StringSlice) -> Bool:
 
 
 def _slice(b: Span[Byte, _], start: Int, end: Int) -> String:
-    return String(StringSlice(unsafe_from_utf8=b[start:end]))
+    return String(StringSpan(unsafe_from_utf8=b[start:end]))
 
 
 # An entity reference's name: an entity name, so no colon (Namespaces §7).
-def _check_ref_name(name: StringSlice) raises DeserializationError:
+def _check_ref_name(name: StringSpan) raises DeserializationError:
     if not _is_ncname(name):
         raise DeserializationError(
             String(t"not well-formed: entity name '{name}' contains a colon"),
@@ -312,7 +312,7 @@ def _check_ref_name(name: StringSlice) raises DeserializationError:
         )
 
 
-def _predefined(name: StringSlice) -> Optional[String]:
+def _predefined(name: StringSpan) -> Optional[String]:
     if name == "lt":
         return String("<")
     if name == "gt":
@@ -335,7 +335,7 @@ def _ser_error(var message: String) -> SerializationError:
     return SerializationError(message^, SerErrorKind.InvalidValue)
 
 
-def _check_name(name: StringSlice) raises SerializationError:
+def _check_name(name: StringSpan) raises SerializationError:
     if not _is_ncname(name):
         raise _ser_error(String(t"'{name}' is not a valid XML name"))
 
@@ -343,7 +343,7 @@ def _check_name(name: StringSlice) raises SerializationError:
 # Escapes so a conforming reader gets `v` back exactly: line-end and
 # attribute-value normalization would otherwise rewrite CR, tab and newline.
 def _escape(
-    mut out: String, v: StringSlice, attr: Bool
+    mut out: String, v: StringSpan, attr: Bool
 ) raises SerializationError:
     var b = v.as_bytes()
     var n = len(b)
@@ -380,10 +380,10 @@ def _escape(
             )
         else:
             continue
-        out += StringSlice(unsafe_from_utf8=b[run:i])
+        out += StringSpan(unsafe_from_utf8=b[run:i])
         out += rep
         run = i + 1
-    out += StringSlice(unsafe_from_utf8=b[run:])
+    out += StringSpan(unsafe_from_utf8=b[run:])
 
 
 def _ns_decl(ns: String, scope: String) raises SerializationError -> String:
@@ -500,14 +500,14 @@ struct XmlStructSer[origin: MutOrigin](StructSerState):
     def serialize_field[
         T: AnyType, idx: Int
     ](
-        mut self, field_name: StringSlice, v: Some[AnyType]
+        mut self, field_name: StringSpan, v: Some[AnyType]
     ) raises SerializationError:
         _check_name(field_name)
         comptime if count_annotations[T, idx, XmlAttr]() > 0:
             var ans = _attr_ns[T, idx]()
             var qname = String(field_name)
             if ans:
-                qname = self._prefix(ans) + ":" + qname
+                qname = String(t"{self._prefix(ans)}:{qname}")
             var sub = XmlSerializer(
                 out=Pointer(to=self.attrs),
                 name=qname^,
@@ -633,7 +633,7 @@ struct XmlSerializer[origin: MutOrigin](Serializer):
     def _start(self, tag: String) raises SerializationError -> String:
         return "<" + tag + _ns_decl(self.ns, self.scope) + self.extra
 
-    def _leaf(mut self, text: StringSlice) raises SerializationError:
+    def _leaf(mut self, text: StringSpan) raises SerializationError:
         if self.mode == _MIXED or self.mode == _PART:
             raise _ser_error(String(_MIXED_SHAPE))
         if self.mode == _ATTR:
@@ -670,7 +670,7 @@ struct XmlSerializer[origin: MutOrigin](Serializer):
     ](mut self, v: Scalar[dt]) raises SerializationError:
         self._leaf(String(v))
 
-    def serialize_string(mut self, v: StringSlice) raises SerializationError:
+    def serialize_string(mut self, v: StringSpan) raises SerializationError:
         self._leaf(v)
 
     def serialize_bytes(mut self, v: Span[Byte, _]) raises SerializationError:
@@ -877,7 +877,7 @@ def _declared_encoding(b: Span[Byte, _], start: Int) -> String:
             return String()
         end += 1
     var decl = _slice(b, start, end)
-    var at = Int(decl.find("encoding"))
+    var at = decl.find("encoding").or_else(-1)
     if at < 0:
         return String()
     var d = decl.as_bytes()
@@ -1000,7 +1000,7 @@ def _prepare(text: String) raises DeserializationError -> String:
     while i < n:
         var c = Int(b[i])
         if c == 0xD:
-            out += StringSlice(unsafe_from_utf8=b[run:i])
+            out += StringSpan(unsafe_from_utf8=b[run:i])
             out += "\n"
             i += 1
             if i < n and b[i] == 0xA:
@@ -1016,7 +1016,7 @@ def _prepare(text: String) raises DeserializationError -> String:
         if not _is_char(cp):
             raise _wf(String(t"character U+{cp} is not allowed"))
         i += _utf8_len(c)
-    out += StringSlice(unsafe_from_utf8=b[run:n])
+    out += StringSpan(unsafe_from_utf8=b[run:n])
     return out^
 
 
@@ -1205,7 +1205,7 @@ struct XmlReader(Movable):
     def _at_end(self) -> Bool:
         return self.pos >= self.src.byte_length()
 
-    def _starts(self, lit: StringSlice) -> Bool:
+    def _starts(self, lit: StringSpan) -> Bool:
         var n = lit.byte_length()
         if self.pos + n > self.src.byte_length():
             return False
@@ -1216,7 +1216,7 @@ struct XmlReader(Movable):
                 return False
         return True
 
-    def _find(self, lit: StringSlice) -> Int:
+    def _find(self, lit: StringSpan) -> Int:
         var n = self.src.byte_length()
         var i = self.pos
         var b = self.src.as_bytes()
@@ -1245,7 +1245,7 @@ struct XmlReader(Movable):
         if not self._skip_s():
             raise _wf(String("whitespace required"))
 
-    def _expect(mut self, lit: StringSlice) raises DeserializationError:
+    def _expect(mut self, lit: StringSpan) raises DeserializationError:
         if not self._starts(lit):
             raise _wf(String(t"expected '{lit}'"))
         self.pos += lit.byte_length()
@@ -1268,7 +1268,7 @@ struct XmlReader(Movable):
     # A Name in a DTD declaration, which Namespaces in XML §3 makes a QName.
     def _qname(mut self) raises DeserializationError -> String:
         var n = self._name()
-        var at = Int(n.find(":"))
+        var at = n.find(":").or_else(-1)
         if at >= 0:
             var b = n.as_bytes()
             if not _is_ncname(_slice(b, 0, at)) or not _is_ncname(
@@ -1301,7 +1301,7 @@ struct XmlReader(Movable):
         _ = self._skip_s()
 
     # A keyword that must not run into a following name character.
-    def _keyword(mut self, kw: StringSlice) -> Bool:
+    def _keyword(mut self, kw: StringSpan) -> Bool:
         if not self._starts(kw):
             return False
         var b = self.src.as_bytes()
@@ -1515,7 +1515,7 @@ struct XmlReader(Movable):
                 i += 1
                 continue
             var l = _utf8_len(c)
-            out += StringSlice(unsafe_from_utf8=b[i : i + l])
+            out += StringSpan(unsafe_from_utf8=b[i : i + l])
             i += l
 
     # An attribute value literal, normalized with its references expanded;
@@ -1951,7 +1951,7 @@ struct XmlReader(Movable):
     def _split(
         self, qname: String
     ) raises DeserializationError -> Tuple[String, String]:
-        var at = Int(qname.find(":"))
+        var at = qname.find(":").or_else(-1)
         if at < 0:
             return (String(), qname.copy())
         var b = qname.as_bytes()
@@ -2307,7 +2307,7 @@ struct XmlReader(Movable):
 # ----------------------------------------------------------------------------
 
 
-def _attr_of(ev: XEvent, local: StringSlice) -> Optional[String]:
+def _attr_of(ev: XEvent, local: StringSpan) -> Optional[String]:
     for a in ev.attrs:
         if a.uri == "" and a.local == local:
             return a.value.copy()
@@ -2993,7 +2993,7 @@ def from_xml_bytes[
     result = _read[T](_decode(b))
 
 
-def _canon_escape(mut out: String, v: StringSlice):
+def _canon_escape(mut out: String, v: StringSpan):
     var b = v.as_bytes()
     var run = 0
     for i in range(len(b)):
@@ -3015,10 +3015,10 @@ def _canon_escape(mut out: String, v: StringSlice):
             rep = "&#13;"
         else:
             continue
-        out += StringSlice(unsafe_from_utf8=b[run:i])
+        out += StringSpan(unsafe_from_utf8=b[run:i])
         out += rep
         run = i + 1
-    out += StringSlice(unsafe_from_utf8=b[run:])
+    out += StringSpan(unsafe_from_utf8=b[run:])
 
 
 # The document in James Clark's canonical form, as the W3C conformance

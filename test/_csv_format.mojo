@@ -55,7 +55,7 @@ def _invalid(message: String) -> DeserializationError:
 
 # Quotes an empty string too, so `Some("")` (`""`) stays distinct from `None`
 # (an empty cell) on the wire.
-def _write_cell(mut out: String, v: StringSlice):
+def _write_cell(mut out: String, v: StringSpan):
     if not (
         v.byte_length() == 0 or "," in v or '"' in v or "\n" in v or "\r" in v
     ):
@@ -101,7 +101,7 @@ struct CsvRowSer[origin: MutOrigin, has_headers: Bool](
     def serialize_field[
         T: AnyType, idx: Int
     ](
-        mut self, field_name: StringSlice, v: Some[AnyType]
+        mut self, field_name: StringSpan, v: Some[AnyType]
     ) raises SerializationError:
         self.serialize_element(v)
 
@@ -136,7 +136,7 @@ struct CsvSerializer[origin: MutOrigin, has_headers: Bool = True](Serializer):
         self._expect_cell()
         self.out[] += String(v)
 
-    def serialize_string(mut self, v: StringSlice) raises SerializationError:
+    def serialize_string(mut self, v: StringSpan) raises SerializationError:
         self._expect_cell()
         _write_cell(self.out[], v)
 

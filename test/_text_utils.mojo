@@ -40,7 +40,7 @@ def codepoint_string(cp: Int) -> String:
 
 # A double-quoted string valid in both JSON and TOML: `"`, `\` and control
 # characters are escaped, everything else is written as is.
-def write_quoted(mut out: String, v: StringSlice):
+def write_quoted(mut out: String, v: StringSpan):
     var b = v.as_bytes()
     var run = 0
     out += '"'
@@ -61,10 +61,10 @@ def write_quoted(mut out: String, v: StringSlice):
             rep = String("\\u00") + _HEX[byte=c >> 4] + _HEX[byte=c & 0xF]
         else:
             continue
-        out += StringSlice(unsafe_from_utf8=b[run:i])
+        out += StringSpan(unsafe_from_utf8=b[run:i])
         out += rep
         run = i + 1
-    out += StringSlice(unsafe_from_utf8=b[run:])
+    out += StringSpan(unsafe_from_utf8=b[run:])
     out += '"'
 
 
@@ -89,7 +89,7 @@ struct TextCursor(Movable):
     # delimiters, so the range is valid UTF-8.
     def slice(self, start: Int, end: Int) -> String:
         return String(
-            StringSlice(unsafe_from_utf8=self.buf.as_bytes()[start:end])
+            StringSpan(unsafe_from_utf8=self.buf.as_bytes()[start:end])
         )
 
     def skip_ws(mut self):
@@ -104,14 +104,14 @@ struct TextCursor(Movable):
                 return
             self.pos += 1
 
-    def starts_with(self, lit: StringSlice) -> Bool:
+    def starts_with(self, lit: StringSpan) -> Bool:
         var lb = lit.as_bytes()
         for i in range(len(lb)):
             if self.peek(i) != Int(lb[i]):
                 return False
         return True
 
-    def expect_lit(mut self, lit: StringSlice) raises DeserializationError:
+    def expect_lit(mut self, lit: StringSpan) raises DeserializationError:
         if not self.starts_with(lit):
             raise _invalid(String("expected '") + lit + "'")
         self.pos += lit.byte_length()

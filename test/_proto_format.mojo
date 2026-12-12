@@ -635,7 +635,7 @@ struct ProtoSerializer[origin: MutOrigin](Serializer):
     ](mut self, v: Scalar[dt]) raises SerializationError:
         self._scalar(_to_raw(v, self.enc))
 
-    def serialize_string(mut self, v: StringSlice) raises SerializationError:
+    def serialize_string(mut self, v: StringSpan) raises SerializationError:
         self._bytes(v.as_bytes())
 
     def serialize_bytes(mut self, v: Span[Byte, _]) raises SerializationError:
@@ -834,7 +834,7 @@ struct ProtoStructSer[origin: MutOrigin](StructSerState):
     def serialize_field[
         T: AnyType, idx: Int
     ](
-        mut self, field_name: StringSlice, v: Some[AnyType]
+        mut self, field_name: StringSpan, v: Some[AnyType]
     ) raises SerializationError:
         comptime if _is_store[T, idx]():
             var sub = ProtoSerializer(
@@ -1908,7 +1908,7 @@ def from_proto[
 
 # Hand-written wire literals for the tests, as hex pairs: `wire("08 96 01")`.
 # A list literal would be reflowed to one byte per line by `mojo format`.
-def wire(hex: StringSlice) raises -> List[UInt8]:
+def wire(hex: StringSpan) raises -> List[UInt8]:
     var out = List[UInt8]()
     for word in hex.split():
         out.append(UInt8(atol(word, base=16)))

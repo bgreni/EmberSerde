@@ -59,7 +59,7 @@ def test_string() raises:
 # on the way back, same precedent as `Pointer`.
 def test_string_slice() raises:
     var s = String("hello")
-    assert_equal(debug_string(StringSlice(s)), '"hello"')
+    assert_equal(debug_string(StringSpan(s)), '"hello"')
 
 
 def test_static_string() raises:
@@ -68,8 +68,8 @@ def test_static_string() raises:
 
 # A `Codepoint` rides the wire as its `u32` scalar value.
 def test_codepoint() raises:
-    assert_equal(debug_string(Codepoint.ord("a")), "97")
-    assert_equal(debug_string(Codepoint.ord("€")), "8364")
+    assert_equal(debug_string(Codepoint("a")), "97")
+    assert_equal(debug_string(Codepoint("€")), "8364")
 
 
 # `ComplexSIMD` rides the wire as a 2-element `(re, im)` tuple. A scalar

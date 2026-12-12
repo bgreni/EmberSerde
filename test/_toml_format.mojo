@@ -79,7 +79,7 @@ def _ser_unsupported(what: StaticString) -> SerializationError:
     )
 
 
-def _bad_datetime(text: StringSlice) -> DeserializationError:
+def _bad_datetime(text: StringSpan) -> DeserializationError:
     return _invalid(String("invalid datetime: '") + text + "'")
 
 
@@ -147,7 +147,7 @@ struct TomlDatetime(
         self = Self(1970, 1, 1, 0, 0, 0, 0, True, True, Optional[Int](0))
 
     @staticmethod
-    def parse(text: StringSlice) raises DeserializationError -> Self:
+    def parse(text: StringSpan) raises DeserializationError -> Self:
         var b = text.as_bytes()
         var r = Self(0, 0, 0, 0, 0, 0, 0, False, False, None)
         var i = 0
@@ -285,7 +285,7 @@ struct TomlDatetime(
         return Self.parse(d.expect_string())
 
 
-def _write_key(mut out: String, key: StringSlice):
+def _write_key(mut out: String, key: StringSpan):
     var b = key.as_bytes()
     var bare = len(b) > 0
     for i in range(len(b)):
@@ -304,7 +304,7 @@ struct TomlTableSer[origin: MutOrigin](StructSerState):
     def serialize_field[
         T: AnyType, idx: Int
     ](
-        mut self, field_name: StringSlice, v: Some[AnyType]
+        mut self, field_name: StringSpan, v: Some[AnyType]
     ) raises SerializationError:
         _write_key(self.out[], field_name)
         self.out[] += " = "
@@ -346,14 +346,14 @@ struct TomlSerializer[origin: MutOrigin](Serializer):
     ](mut self, v: Scalar[dt]) raises SerializationError:
         self._expect_value()
         comptime if dt == DType.uint64:
-            if rebind[UInt64](v) > UInt64(Int64.MAX):
+            if rebind[UInt64](v) > UInt64(Int64.max):
                 raise SerializationError(
                     String("TOML integers are signed 64-bit"),
                     SerErrorKind.InvalidValue,
                 )
         self.out[] += String(v)
 
-    def serialize_string(mut self, v: StringSlice) raises SerializationError:
+    def serialize_string(mut self, v: StringSpan) raises SerializationError:
         self._expect_value()
         write_quoted(self.out[], v)
 

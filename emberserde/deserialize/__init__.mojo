@@ -1,4 +1,5 @@
 from std.builtin.rebind import downcast
+from std.traits import is_trivially_deinitable
 from std.reflection import reflect
 
 from .impls import *
@@ -67,7 +68,7 @@ def _all_dtors_are_trivial[T: AnyType]() -> Bool:
     comptime r = reflect[T]
     comptime for i in range(r.field_count()):
         comptime type = r.field_types()[i]
-        if not downcast[type, Deinitable].__del__is_trivial:
+        if not is_trivially_deinitable[type]:
             return False
     return True
 

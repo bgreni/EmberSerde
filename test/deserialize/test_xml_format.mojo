@@ -38,7 +38,7 @@ struct Failure(Copyable, Movable):
 
 
 # What the parser alone raises for a document, whatever it maps to.
-def parse_error(doc: StringSlice) raises -> Failure:
+def parse_error(doc: StringSpan) raises -> Failure:
     var f = Failure(DerErrorKind.Custom, String(), String())
     try:
         _ = xml_canonical(List[UInt8](doc.as_bytes()))
@@ -926,7 +926,7 @@ def test_entity_expansion_is_capped() raises:
         doc += '">'
     doc += ']><value a="&a9;"/>'
     var f = parse_error(doc)
-    assert_true(f.message.find("amplification") >= 0, f.message)
+    assert_true("amplification" in f.message, f.message)
 
 
 def _utf16(s: String, le: Bool, bom: Bool) -> List[UInt8]:
@@ -949,7 +949,7 @@ def _utf16(s: String, le: Bool, bom: Bool) -> List[UInt8]:
     return out^
 
 
-def _bytes(s: StringSlice) -> List[UInt8]:
+def _bytes(s: StringSpan) -> List[UInt8]:
     return List[UInt8](s.as_bytes())
 
 

@@ -90,7 +90,7 @@ def arm_tag[AT: AnyType]() -> String:
 # case transitions (`fooBar`, `HTTPServer` -> `http`, `server`). So the same
 # policy works whether the field was written snake_case, camelCase, PascalCase,
 # etc. — we do not assume snake_case input.
-def _split_words(name: StringSlice) -> List[String]:
+def _split_words(name: StringSpan) -> List[String]:
     var words = List[String]()
     var cur = String()
     var bytes = name.as_bytes()
@@ -140,7 +140,7 @@ def apply_rename_policy[policy: RenamePolicy](declared: StaticString) -> String:
     comptime sep: StaticString = "_" if snake else "-" if kebab else ""
     comptime upper = screaming or policy == P.UpperCase
     comptime capitalize_from = (
-        0 if policy == P.PascalCase else 1 if policy == P.CamelCase else Int.MAX
+        0 if policy == P.PascalCase else 1 if policy == P.CamelCase else Int.max
     )
     var words = _split_words(declared)
     var out = String()

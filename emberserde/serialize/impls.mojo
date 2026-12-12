@@ -175,15 +175,15 @@ __extension ArcPointer(Serializable):
 __extension Pointer(Serializable):
     def serialize(self, mut s: Some[Serializer]) raises SerializationError:
         comptime assert (
-            Self.address_space == AddressSpace.GENERIC
+            Self.address_space == AddressSpace.generic
         ), "Cannot serialize pointer with non-generic address space"
         comptime GenericPtr = Pointer[
-            Self.T, Self.origin, address_space=AddressSpace.GENERIC
+            Self.T, Self.origin, address_space=AddressSpace.generic
         ]
         emberserde.serialize.serialize(rebind[GenericPtr](self)[], s)
 
 
-# `StringSlice` is only a comptime alias for `StringSpan` now, and `__extension`
+# `StringSpan` is only a comptime alias for `StringSpan` now, and `__extension`
 # needs the underlying struct. Covers `StaticString` too, which is just
 # `StringSpan[ImmStaticOrigin]`.
 # Non-owning view: serialize-only, same precedent as `Pointer`.
@@ -197,7 +197,7 @@ __extension StringSpan(Serializable):
 __extension Span(Serializable):
     def serialize(self, mut s: Some[Serializer]) raises SerializationError:
         comptime assert (
-            Self.address_space == AddressSpace.GENERIC
+            Self.address_space == AddressSpace.generic
         ), "Cannot serialize span with non-generic address space"
         # Canonical-name equality stands in for the removed `_type_is_eq`
         # intrinsic; the `rebind` below still hard-checks it.

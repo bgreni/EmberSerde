@@ -53,7 +53,7 @@ struct Unsupported[shape: StaticString](
     def serialize_field[
         T: AnyType, idx: Int
     ](
-        mut self, field_name: StringSlice, v: Some[AnyType]
+        mut self, field_name: StringSpan, v: Some[AnyType]
     ) raises SerializationError:
         comptime assert False, Self._message
 

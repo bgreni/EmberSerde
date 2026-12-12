@@ -48,7 +48,7 @@ struct Scalars(Movable):
 
 def test_varint_scalars() raises:
     assert_equal(
-        to_proto(Scalars(-1, 300, 150, UInt64.MAX, True, -2)),
+        to_proto(Scalars(-1, 300, 150, UInt64.max, True, -2)),
         wire(
             "08 ff ff ff ff ff ff ff ff ff 01  10 ac 02  18 96 01"
             "  20 ff ff ff ff ff ff ff ff ff 01  28 01"
@@ -362,7 +362,7 @@ def test_round_trip() raises:
     r.inner = Inner(3, 0)
     r.shape = Variant[Circle, Square](Circle(4, "o"))
     r.grid = [[1], [], [2, 3]]
-    r.deltas = [-1, 0, Int64.MAX, Int64.MIN]
+    r.deltas = [-1, 0, Int64.max, Int64.min]
     r.flag = True
     var back = from_proto[Rich](to_proto(r))
     assert_equal(back.id, -7)
@@ -374,7 +374,7 @@ def test_round_trip() raises:
     assert_equal(back.shape.value()[Circle].label, "o")
     assert_equal(len(back.grid), 3)
     assert_equal(back.grid[2], [2, 3])
-    assert_equal(back.deltas, [-1, 0, Int64.MAX, Int64.MIN])
+    assert_equal(back.deltas, [-1, 0, Int64.max, Int64.min])
     assert_true(back.flag)
 
 

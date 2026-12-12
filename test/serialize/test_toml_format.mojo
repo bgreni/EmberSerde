@@ -122,7 +122,7 @@ def test_optional_unsupported() raises:
 
 def test_integer_beyond_int64_raises() raises:
     with assert_raises(contains="signed 64-bit"):
-        _ = to_toml(Big(UInt64.MAX))
+        _ = to_toml(Big(UInt64.max))
 
 
 def main() raises:

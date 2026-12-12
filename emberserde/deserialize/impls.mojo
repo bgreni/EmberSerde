@@ -3,6 +3,7 @@ from std.builtin.rebind import downcast, rebind_var
 from std.collections import Set, Deque, LinkedList, Counter
 from std.collections.string import Codepoint
 from std.complex import ComplexSIMD
+from std.hash import HasherBuilder
 from std.memory import (
     OwnedPointer,
     ArcPointer,
@@ -298,14 +299,18 @@ __extension Dict(Appendable, Deserializable):
         ) and conforms_to(
             Self.V, Movable & Deinitable
         ), "Dict append requires Deinitable keys and values"
+        comptime assert conforms_to(
+            Self.S, Movable & Deinitable
+        ), "Dict append requires a Movable, Deinitable hasher builder"
+        comptime ST = downcast[Self.S, HasherBuilder & Movable & Deinitable]
         comptime KT = downcast[Self.K, KeyElement & Deinitable]
         comptime VT = downcast[Self.V, Movable & Deinitable]
-        ref into = rebind[Dict[KT, VT, Self.H]](self)
+        ref into = rebind[Dict[KT, VT, ST]](self)
 
         def put(var k: KT, var v: VT) {mut into}:
             into[k^] = v^
 
-        var drain = rebind_var[Dict[KT, VT, Self.H]](other^)
+        var drain = rebind_var[Dict[KT, VT, ST]](other^)
         for var entry in drain.take_items():
             entry^.deinit_with(put)
 
@@ -316,6 +321,9 @@ __extension Dict(Appendable, Deserializable):
         comptime assert conforms_to(Self.K, Deinitable) and conforms_to(
             Self.V, Deinitable
         ), "Dict deserialize requires Deinitable keys and values"
+        comptime assert conforms_to(
+            Self.S, Movable
+        ), "Dict deserialize requires a Movable hasher builder"
         comptime KT = downcast[Self.K, KeyElement & Deinitable]
         comptime VT = downcast[Self.V, Base]
         var result = Dict[KT, VT]()
@@ -343,6 +351,9 @@ __extension Set(Deserializable):
         comptime assert conforms_to(
             Self.T, Deinitable
         ), "Set deserialize requires Deinitable elements"
+        comptime assert conforms_to(
+            Self.S, Movable
+        ), "Set deserialize requires a Movable hasher builder"
         comptime ET = downcast[Self.T, KeyElement & Deinitable]
         var result = Set[ET]()
         var seq = d.begin_seq()
@@ -395,7 +406,13 @@ __extension Counter(Deserializable):
     def deserialize(
         mut d: Some[Deserializer],
     ) raises DeserializationError -> Self:
-        var result = Self()
+        comptime assert conforms_to(
+            Self.S, Defaultable & Movable & Deinitable
+        ), "Counter deserialize requires a default-constructible hasher builder"
+        comptime ST = downcast[
+            Self.S, HasherBuilder & Defaultable & Movable & Deinitable
+        ]
+        var result = Counter[Self.V, ST]()
         var m = d.begin_map()
         var idx = 0
         while m.has_next():
@@ -407,7 +424,7 @@ __extension Counter(Deserializable):
                 raise e^
             idx += 1
         m.end()
-        return result^
+        return rebind_var[Self](result^)
 
 
 __extension Array(Deserializable):
@@ -450,6 +467,9 @@ __extension Tuple(Deserializable):
         comptime assert Self.Ts.all_conforms_to[
             Defaultable
         ](), "Tuple deserialize requires Defaultable elements"
+        comptime assert Self.Ts.all_conforms_to[
+            Movable
+        ](), "Tuple deserialize requires Movable elements"
         var result = Self()
 
         def dispose[idx: Int](var elt: Self.Ts[idx]) {imm}:
@@ -491,6 +511,9 @@ __extension ArcPointer(Deserializable):
     def deserialize(
         mut d: Some[Deserializer],
     ) raises DeserializationError -> Self:
+        comptime assert conforms_to(
+            Self.T, Movable
+        ), "ArcPointer deserialize requires a Movable pointee"
         return Self(emberserde.deserialize.deserialize[Self.T](d))
 
 

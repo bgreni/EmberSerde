@@ -85,7 +85,7 @@ struct TokenStructSer[origin: MutOrigin](StructSerState):
     def serialize_field[
         T: AnyType, idx: Int
     ](
-        mut self, field_name: StringSlice, v: Some[AnyType]
+        mut self, field_name: StringSpan, v: Some[AnyType]
     ) raises SerializationError:
         # Field names are not written: the reader recovers them from
         # `reflect[T]` in the same declaration order. That only lines up if
@@ -150,7 +150,7 @@ struct TokenSerializer[origin: MutOrigin](Serializer):
     ](mut self, v: Scalar[dt]) raises SerializationError:
         self.out[].append(String(v))
 
-    def serialize_string(mut self, v: StringSlice) raises SerializationError:
+    def serialize_string(mut self, v: StringSpan) raises SerializationError:
         self.out[].append(String(v))
 
     def serialize_none(mut self) raises SerializationError:
