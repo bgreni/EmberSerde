@@ -1,6 +1,6 @@
 [workspace]
 authors = ["Brian Grenier <grenierb96@gmail.com>"]
-channels = ["https://conda.modular.com/max-nightly", "conda-forge"]
+channels = ["https://conda.modular.com/max", "conda-forge"]
 name = "emberserde"
 platforms = ["osx-arm64", "linux-aarch64", "linux-64"]
 version = "0.2.0"
@@ -23,7 +23,7 @@ package = "pixi publish --path . --target-dir ."
 precommit = { depends-on = ["format", "check_mojo_pins", "test"] }
 
 [dependencies]
-mojo = "==1.3.0rc1"
+mojo = "==1.3.0"
 
 [package]
 name = "emberserde"
@@ -43,7 +43,7 @@ backend = { name = "pixi-build-mojo", version = ">=0.2.6,<0.3" }
 # compiler that produced it). host-dependencies buys nothing for a pure-Mojo
 # library — nothing links against the compiler.
 [package.build-dependencies]
-mojo-compiler = "==1.3.0rc1"
+mojo-compiler = "==1.3.0"
 
 [package.run-dependencies]
-mojo-compiler = "==1.3.0rc1"
+mojo-compiler = "==1.3.0"

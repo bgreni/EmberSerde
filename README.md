@@ -11,7 +11,7 @@ direction and get every type for free.
 
 ## Installation
 
-Requires **Mojo 1.1.0**. Add the repo as a git dependency
+Requires **Mojo 1.3.0**. Add the repo as a git dependency
 and pixi builds the `.mojoc` for you:
 
 ```toml
