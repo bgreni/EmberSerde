@@ -3,7 +3,7 @@ authors = ["Brian Grenier <grenierb96@gmail.com>"]
 channels = ["https://conda.modular.com/max", "conda-forge"]
 name = "emberserde"
 platforms = ["osx-arm64", "linux-aarch64", "linux-64"]
-version = "0.2.0"
+version = "0.2.1"
 description = "A format-agnostic serialization framework for Mojo"
 license = "Apache-2.0"
 license-file = "LICENSE"
@@ -27,7 +27,7 @@ mojo = "==1.3.0"
 
 [package]
 name = "emberserde"
-version = "0.2.0"
+version = "0.2.1"
 
 [package.build]
 # Backends before 0.2.6 hardcode `mojo package ... -o ....mojopkg`; 0.2.6 is the
