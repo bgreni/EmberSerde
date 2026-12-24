@@ -1,10 +1,14 @@
 [workspace]
-authors = ["Brian Grenier <grenierb96@gmail.com>"]
-channels = ["https://conda.modular.com/max", "conda-forge"]
 name = "emberserde"
-platforms = ["osx-arm64", "linux-aarch64", "linux-64"]
 version = "0.2.1"
 description = "A format-agnostic serialization framework for Mojo"
+authors = ["Brian Grenier <grenierb96@gmail.com>"]
+channels = [
+    "https://conda.modular.com/max",
+    "https://forge.mojolang.org",
+    "conda-forge"
+]
+platforms = ["osx-arm64", "linux-aarch64", "linux-64"]
 license = "Apache-2.0"
 license-file = "LICENSE"
 homepage = "https://github.com/bgreni/EmberSerde"
@@ -26,14 +30,21 @@ precommit = { depends-on = ["format", "check_mojo_pins", "test"] }
 mojo = "==1.3.0"
 
 [package]
-name = "emberserde"
-version = "0.2.1"
+name = { workspace = true }
+version = { workspace = true }
+description = { workspace = true }
+authors = { workspace = true }
+homepage = { workspace = true }
+license = { workspace = true }
+license-file = { workspace = true }
+repository = { workspace = true }
+publish = true
 
 [package.build]
 # Backends before 0.2.6 hardcode `mojo package ... -o ....mojopkg`; 0.2.6 is the
 # first that probes for the `mojo precompile`/`.mojoc` rename, so anything older
 # fails outright against a Mojo 1.x compiler.
-backend = { name = "pixi-build-mojo", version = ">=0.2.6,<0.3" }
+backend = { name = "pixi-build-mojo", version = ">=0.2.10.20261221", channels = ["https://prefix.dev/pixi-build-backends", "conda-forge"] }
 
 # `mojo-compiler` is spelled out again in both sections below because pixi.toml
 # has no variable interpolation. `pixi run check_mojo_pins` fails if either one
