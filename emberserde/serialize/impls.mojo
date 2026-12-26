@@ -1,4 +1,7 @@
 import emberserde.serialize
+from std.builtin.rebind import downcast
+from std.builtin._enum import EnumLike, __TupleLike
+from std.builtin.variadics import TypeList
 from std.collections import Set, Deque, LinkedList, Counter
 from std.collections.string import Codepoint
 from std.complex import ComplexSIMD
@@ -6,7 +9,13 @@ from std.memory import OwnedPointer, ArcPointer
 from std.reflection import reflect
 from std.utils import Variant
 from emberserde.serialize import Serializable, Serializer
-from emberserde.error import SerializationError
+from emberserde.enum_meta import (
+    case_tags,
+    has_unique_case_tags,
+    is_enum,
+    is_union,
+)
+from emberserde.error import SerializationError, SerErrorKind
 from emberserde.struct_modifiers import arm_tag
 
 
@@ -213,6 +222,40 @@ __extension Span(Serializable):
             st.end()
 
 
+# A native `enum` or `union`, externally tagged like a `Variant` but keyed on
+# the case name. A case with one payload element carries it bare, one with
+# several as a tuple.
+def _serialize_cases[
+    T: EnumLike, //
+](value: T, mut s: Some[Serializer]) raises SerializationError:
+    comptime assert has_unique_case_tags[
+        T
+    ](), "two cases resolve to the same wire tag (check RenameAll)"
+    comptime tags = case_tags[T]()
+    var active = value._get_enum_discriminant()
+    comptime for i in range(len(tags)):
+        if active == i:
+            comptime tag = tags[i]
+            comptime if T._EnumEltTypeForCase[i] == Tuple[]:
+                s.serialize_unit_case[T, tag](UInt32(i))
+            else:
+                var st = s.begin_enum[T, tag](UInt32(i))
+                ref payload = value._unsafe_get_enum_payload[i]()
+                comptime PT = type_of(payload)
+                comptime assert conforms_to(PT, __TupleLike)
+                comptime Ts = TypeList[Trait=AnyType, PT.__element_types]()
+                comptime if Ts.length == 1:
+                    st.serialize_payload(payload[0])
+                else:
+                    st.serialize_payload(payload)
+                st.end()
+            return
+    raise SerializationError(
+        String(t"value {active} is not a declared case"),
+        SerErrorKind.InvalidValue,
+    )
+
+
 # The dispatch lives here, after the extensions, not in `__init__`: an
 # `__extension` conformance is only kept when its declaring module gets loaded,
 # and when emberserde is reached solely through another precompiled package
@@ -223,5 +266,7 @@ def serialize[
 ](value: T, mut s: Some[Serializer]) raises SerializationError:
     comptime if conforms_to(T, Serializable):
         value.serialize(s)
+    elif is_enum[T]() or is_union[T]():
+        _serialize_cases(rebind[downcast[T, EnumLike]](value), s)
     else:
         s.serialize_struct(value)

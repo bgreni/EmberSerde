@@ -18,6 +18,9 @@
 #     struct. Messages are always written.
 #   * Scalar seqs are written packed; both packed and unpacked are read.
 #     Maps are repeated `{1: key, 2: value}` entry messages.
+#   * A native `enum` is a varint, its cases numbered from 0 in declaration
+#     order. Unlike upb, a number with no case is an error: a Mojo enum has
+#     no value to hold it.
 #   * A `Variant` field annotated `ProtoOneof[n0, n1, ...]()` is a oneof whose
 #     arm i is field number n_i. A seq, map, `Optional` or other `Variant` that
 #     is not itself a struct field (a nested list, a list element, the root)
@@ -65,6 +68,7 @@ from emberserde.deserialize import (
 # Private, but exactly the question the gather has to answer: whether the
 # framework fills an absent field itself.
 from emberserde.deserialize import _fill_if_missing
+from emberserde.enum_meta import is_enum
 from emberserde.error import (
     SerializationError,
     SerErrorKind,
@@ -274,6 +278,8 @@ trait ProtoMap:
 def _desc_of[T: AnyType](enc: Int) -> Desc:
     comptime if conforms_to(T, ProtoType):
         return downcast[T, ProtoType].proto_desc(enc)
+    elif is_enum[T]():
+        return _scalar_desc(_M_VARINT)
     else:
         return _message_desc()
 
@@ -750,6 +756,14 @@ struct ProtoSerializer[origin: MutOrigin](Serializer):
             wrap_number=-1,
             enc=self.enc,
         )
+
+    # A native enum is a protobuf enum: a varint, numbered in declaration
+    # order from the zero value proto3 requires.
+    def serialize_unit_case[
+        T: AnyType, variant: String
+    ](mut self, idx: UInt32) raises SerializationError:
+        comptime assert is_enum[T](), "proto does not support native unions"
+        self._scalar(_to_raw(Int32(idx), _ENC_VARINT))
 
 
 # Packed scalars collect in `packed` and are written as one occurrence at
@@ -1612,9 +1626,24 @@ struct ProtoDeserializer[origin: MutOrigin](Deserializer):
             depth=depth,
         )
 
+    def begin_enum[
+        T: AnyType, arm_names: List[String]
+    ](mut self) raises DeserializationError -> Self.EnumType:
+        comptime if is_enum[T]():
+            var number = Int(self._scalar[DType.int32](_ENC_VARINT))
+            return ProtoEnumDe(
+                buf=self.buf,
+                idx=number,
+                payload=[],
+                enc=self.enc,
+                depth=self.depth,
+            )
+        else:
+            return self._begin_oneof[T, arm_names]()
+
     # The last member seen wins, and switching members clears the old one:
     # the payload is the trailing run of that member's occurrences.
-    def begin_enum[
+    def _begin_oneof[
         T: AnyType, arm_names: List[String]
     ](mut self) raises DeserializationError -> Self.EnumType:
         var numbers: List[Int]
@@ -1641,7 +1670,7 @@ struct ProtoDeserializer[origin: MutOrigin](Deserializer):
             first -= 1
         comptime assert conforms_to(
             T, ProtoOneofArms
-        ), "begin_enum is only reached for a Variant"
+        ), "proto does not support native unions"
         var at = 0
         while at < first:
             var end = at
@@ -1884,6 +1913,10 @@ struct ProtoEnumDe[origin: MutOrigin](EnumDerState):
             self.depth,
         )
         return deserialize[T](sub)
+
+    # Only a native enum gets here, and its varint is already read.
+    def expect_unit(mut self) raises DeserializationError:
+        pass
 
     def end(mut self) raises DeserializationError:
         pass

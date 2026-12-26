@@ -46,6 +46,7 @@ from emberserde.deserialize import (
     checked_scalar,
     deserialize,
 )
+from emberserde.enum_meta import is_enum
 from emberserde.error import (
     SerializationError,
     DeserializationError,
@@ -221,6 +222,12 @@ struct JsonSerializer[origin: MutOrigin](Serializer):
         write_quoted(self.out[], variant)
         self.out[] += ":"
         return JsonEnumSer(out=self.out)
+
+    # `"red"`, not `{"red":[]}`; also what makes an enum usable as a map key.
+    def serialize_unit_case[
+        T: AnyType, variant: String
+    ](mut self, idx: UInt32) raises SerializationError:
+        write_quoted(self.out[], variant)
 
 
 def to_json[T: AnyType, //](value: T) raises SerializationError -> String:
@@ -470,7 +477,7 @@ struct JsonMapDe[origin: MutOrigin, repeat: RepeatPolicy](MapDerState):
 
     def expect_key[T: AnyType](mut self) raises DeserializationError -> T:
         self.cursor[].skip_ws()
-        comptime if reflect[T].base_name() == "String":
+        comptime if reflect[T].base_name() == "String" or is_enum[T]():
             var sub = JsonDeserializer[Self.origin, Self.repeat](
                 cursor=self.cursor
             )
@@ -555,15 +562,25 @@ struct JsonTupleDe[origin: MutOrigin, repeat: RepeatPolicy](TupleDerState):
 struct JsonEnumDe[origin: MutOrigin, repeat: RepeatPolicy](EnumDerState):
     var cursor: Pointer[TextCursor, Self.origin]
     var idx: Int
+    # A bare `"tag"`: no payload and no closing `}` follow.
+    var bare: Bool
 
     def variant_index(mut self) raises DeserializationError -> Int:
         return self.idx
 
     def expect_payload[T: AnyType](mut self) raises DeserializationError -> T:
+        if self.bare:
+            raise _mismatch(String("variant is missing its payload"))
         var sub = JsonDeserializer[Self.origin, Self.repeat](cursor=self.cursor)
         return deserialize[T](sub)
 
+    def expect_unit(mut self) raises DeserializationError:
+        if not self.bare:
+            raise _mismatch(String("variant takes no payload"))
+
     def end(mut self) raises DeserializationError:
+        if self.bare:
+            return
         self.cursor[].skip_ws()
         self.cursor[].expect_lit("}")
 
@@ -657,27 +674,33 @@ struct JsonDeserializer[
             cursor=self.cursor, first=True
         )
 
-    # Externally tagged `{"Arm":payload}`: consume up to and including the
-    # `:`, resolve the arm name to an index; the closing `}` is `end`'s job.
+    # Externally tagged `{"Arm":payload}`, or a bare `"Arm"` for a case with
+    # no payload: consume up to and including the `:`, resolve the arm name to
+    # an index; the closing `}` is `end`'s job.
     def begin_enum[
         T: AnyType, arm_names: List[String]
     ](mut self) raises DeserializationError -> Self.EnumType:
         self.cursor[].skip_ws()
-        if self.cursor[].peek() != ord("{"):
-            raise _mismatch(String("expected an object"))
-        self.cursor[].expect_lit("{")
-        self.cursor[].skip_ws()
+        var bare = self.cursor[].peek() == ord('"')
+        if not bare:
+            if self.cursor[].peek() != ord("{"):
+                raise _mismatch(String("expected an object"))
+            self.cursor[].expect_lit("{")
+            self.cursor[].skip_ws()
         var name = self.cursor[].read_quoted()
-        self.cursor[].skip_ws()
-        self.cursor[].expect_lit(":")
-        self.cursor[].skip_ws()
+        if not bare:
+            self.cursor[].skip_ws()
+            self.cursor[].expect_lit(":")
+            self.cursor[].skip_ws()
         var idx = -1
         # `comptime for` over the interned candidates: no per-value list.
         comptime for i in range(len(arm_names)):
             comptime an = get_static_string[arm_names[i]]()
             if idx == -1 and name == an:
                 idx = i
-        return JsonEnumDe[Self.origin, Self.repeat](cursor=self.cursor, idx=idx)
+        return JsonEnumDe[Self.origin, Self.repeat](
+            cursor=self.cursor, idx=idx, bare=bare
+        )
 
     # Mirrors EmberJson's six `expect_*_bytes` parser entry points: one
     # validated skip, specialised by the kind the caller demands. The span

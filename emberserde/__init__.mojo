@@ -28,6 +28,7 @@ from .error import (
     SerializationError,
     SerErrorKind,
 )
+from .enum_meta import case_tags, is_enum, is_union
 from .field import (
     Alias,
     Default,

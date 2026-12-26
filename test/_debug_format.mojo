@@ -35,9 +35,11 @@ from emberserde.deserialize import (
     checked_scalar,
     deserialize,
 )
+from emberserde.enum_meta import is_enum, is_union
 from emberserde.error import (
     SerializationError,
     DeserializationError,
+    DerErrorKind,
 )
 from emberserde.field_meta import field_index
 from emberserde.utils import Base
@@ -208,6 +210,11 @@ struct DebugSerializer[origin: MutOrigin](Serializer):
         self.out[] += "("
         return DebugEnum(out=self.out)
 
+    def serialize_unit_case[
+        T: AnyType, variant: String
+    ](mut self, idx: UInt32) raises SerializationError:
+        self.out[] += variant
+
 
 def debug_string[T: AnyType, //](value: T) raises SerializationError -> String:
     var buf = String()
@@ -360,21 +367,42 @@ struct DebugTupleDe[origin: MutOrigin](TupleDerState):
         self.cursor[].expect_lit(")")
 
 
+def _is_tag_char(c: Int) -> Bool:
+    return (
+        ord("a") <= c <= ord("z")
+        or ord("A") <= c <= ord("Z")
+        or ord("0") <= c <= ord("9")
+        or c == ord("_")
+        or c == ord("-")
+    )
+
+
 @fieldwise_init
 struct DebugEnumDe[origin: MutOrigin](EnumDerState):
     var cursor: Pointer[TextCursor, Self.origin]
     var idx: Int
+    var payload: Bool
 
     def variant_index(mut self) raises DeserializationError -> Int:
         return self.idx
 
     def expect_payload[T: AnyType](mut self) raises DeserializationError -> T:
+        self.cursor[].expect_lit("(")
+        self.payload = True
         var sub = DebugDeserializer(cursor=self.cursor)
         return deserialize[T](sub)
 
+    # The tag stands alone; a `(` here is a payload the case does not take.
+    def expect_unit(mut self) raises DeserializationError:
+        if self.cursor[].peek() == ord("("):
+            raise DeserializationError(
+                String("variant takes no payload"), DerErrorKind.TypeMismatch
+            )
+
     def end(mut self) raises DeserializationError:
-        self.cursor[].skip_ws()
-        self.cursor[].expect_lit(")")
+        if self.payload:
+            self.cursor[].skip_ws()
+            self.cursor[].expect_lit(")")
 
 
 @fieldwise_init
@@ -465,17 +493,23 @@ struct DebugDeserializer[origin: MutOrigin](Deserializer):
     ](mut self) raises DeserializationError -> Self.EnumType:
         self.cursor[].skip_ws()
         var start = self.cursor[].pos
+        # A case tag is one word, so it ends at any other character. A
+        # `Variant` tag is a type name (`SIMD[DType.int64, 1]`) and always has
+        # a payload, so it runs to the `(`.
+        comptime one_word = is_enum[T]() or is_union[T]()
         while not self.cursor[].at_end() and self.cursor[].peek() != ord("("):
+            comptime if one_word:
+                if not _is_tag_char(self.cursor[].peek()):
+                    break
             self.cursor[].advance()
         var name = self.cursor[].slice(start, self.cursor[].pos)
-        self.cursor[].expect_lit("(")
         var idx = -1
         # `comptime for` over the interned candidates: no per-value list.
         comptime for i in range(len(arm_names)):
             comptime an = get_static_string[arm_names[i]]()
             if idx == -1 and name == an:
                 idx = i
-        return DebugEnumDe(cursor=self.cursor, idx=idx)
+        return DebugEnumDe(cursor=self.cursor, idx=idx, payload=False)
 
     # `expect_struct` is intentionally NOT implemented here: the framework's
     # reflection-driven default on `Deserializer` drives the framing above.

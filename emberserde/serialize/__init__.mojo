@@ -204,6 +204,16 @@ trait Serializer:
     ](mut self, idx: UInt32) raises SerializationError -> Self.EnumType:
         ...
 
+    # A case with no payload, from a native `enum` or `union`. The default is
+    # an ordinary enum around an empty tuple; override it (with
+    # `EnumDerState.expect_unit`) where the tag alone is the natural form.
+    def serialize_unit_case[
+        T: AnyType, variant: String
+    ](mut self, idx: UInt32) raises SerializationError:
+        var st = self.begin_enum[T, variant](idx)
+        st.serialize_payload(Tuple())
+        st.end()
+
     # FRAMEWORK DRIVER, not a format hook: this default body (and
     # `serialize_struct`'s) is the framework's logic riding on the trait for
     # dispatch. A format that overrides it silently opts out of framework

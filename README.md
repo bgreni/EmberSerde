@@ -419,8 +419,35 @@ the field was written in.
 
 ### Enums
 
-Mojo has no native enums; `Variant` fills the role and is externally tagged
-on the wire. Put a `Rename` on each arm's struct for a stable tag, otherwise
+A native `enum` rides the wire as its case name, and a native `union` is
+externally tagged by it. Neither needs an impl, and a value naming no declared
+case raises `UnknownVariant`.
+
+```mojo
+from emberserde import RenameAll
+
+
+@__annotation(RenameAll(.ScreamingSnakeCase))
+enum Status:
+    case in_progress
+    case done
+
+# wire: "IN_PROGRESS"
+
+
+union Shape:
+    case empty()
+    case circle(Float64)
+    case rect(Int, Int)
+
+# wire: "empty"   {"circle":2.0}   {"rect":[1,2]}
+```
+
+`RenameAll` reshapes every case name. Mojo does not allow an annotation on a
+`case`, so there is no per-case `Rename`; conform the type to `Serializable`
+and `Deserializable` when one is needed.
+
+`Variant` is externally tagged too. Put a `Rename` on each arm's struct for a stable tag, otherwise
 the tag falls back to the arm's canonical type name (which embeds module paths and
 stdlib spellings, so treat that as debug-only).
 
@@ -446,7 +473,8 @@ comptime Shape = Variant[Circle, Square]
 # wire: {"circle":{"radius":2.0}}
 ```
 
-Non-self-describing formats key on the arm *index* instead of the name.
+Non-self-describing formats key on the case or arm *index* instead of the
+name, so reordering cases changes their wire.
 
 ### Missing, unknown, and duplicate fields
 
@@ -477,7 +505,8 @@ at .inner.y: expected a number (TypeMismatch)
 Round-trip out of the box: `Bool`, `String`, `Int`, `Float64`, and every
 other `SIMD` scalar and vector, `Codepoint`, `ComplexSIMD`, `Optional`,
 `Variant`, `Tuple`, `List`, `Array`, `Set`, `Dict`, `Deque`, `LinkedList`,
-`Counter`, `OwnedPointer`, `ArcPointer`, and any plain struct via reflection.
+`Counter`, `OwnedPointer`, `ArcPointer`, native `enum`s and `union`s, and any
+plain struct via reflection.
 Recursive types work through `List[Self]`.
 
 Serialize-only, since they are non-owning views: `StringSlice`, `Pointer`,
@@ -523,6 +552,11 @@ On the read side the struct state returns field *indices*, not names, from
 A non-self-describing format must also override `serialize_some` to write a
 presence marker, since `Some(v)` and a bare `v` would otherwise be
 byte-identical on the wire.
+
+A case with no payload goes through `serialize_unit_case` and
+`EnumDerState.expect_unit`. By default those write and read an enum around an
+empty tuple, which is all an index-keyed format needs. A format with a more
+natural form (JSON's bare `"red"`) overrides both.
 
 Optional sub-traits:
 

@@ -372,6 +372,11 @@ trait EnumDerState(Deinitable):
     def expect_payload[T: AnyType](mut self) raises DeserializationError -> T:
         ...
 
+    # The read side of `serialize_unit_case`, called in place of
+    # `expect_payload` when the resolved case has no payload.
+    def expect_unit(mut self) raises DeserializationError:
+        _ = self.expect_payload[Tuple[]]()
+
     def end(mut self) raises DeserializationError:
         ...
 

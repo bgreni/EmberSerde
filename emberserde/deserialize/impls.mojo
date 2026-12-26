@@ -1,5 +1,7 @@
 import emberserde.deserialize
+from std.builtin._enum import __Enum, __TupleLike, __Union, __UnionStorage
 from std.builtin.rebind import downcast, rebind_var
+from std.builtin.variadics import TypeList
 from std.collections import Set, Deque, LinkedList, Counter
 from std.collections.string import Codepoint
 from std.complex import ComplexSIMD
@@ -20,6 +22,7 @@ from emberserde.deserialize import (
     Deserializer,
     SeqDerState,
 )
+from emberserde.enum_meta import case_tags, has_unique_case_tags
 from emberserde.error import DeserializationError, DerErrorKind
 from emberserde.struct_modifiers import arm_tag
 from emberserde.utils import Base
@@ -108,6 +111,13 @@ __extension Optional(Deserializable):
         return rebind_var[Self](d.expect_optional[downcast[Self.T, Base]]())
 
 
+@no_inline
+def _unknown_variant(idx: Int) -> DeserializationError:
+    return DeserializationError(
+        String(t"unknown variant index: {idx}"), DerErrorKind.UnknownVariant
+    )
+
+
 __extension Variant(Deserializable):
     @staticmethod
     def _serde_arm_names() -> List[String]:
@@ -129,10 +139,7 @@ __extension Variant(Deserializable):
                 var payload = st.expect_payload[AT]()
                 st.end()
                 return Self(payload^)
-        raise DeserializationError(
-            String(t"unknown variant index: {idx}"),
-            DerErrorKind.UnknownVariant,
-        )
+        raise _unknown_variant(idx)
 
 
 __extension Codepoint(Deserializable):
@@ -517,6 +524,79 @@ __extension ArcPointer(Deserializable):
         return Self(emberserde.deserialize.deserialize[Self.T](d))
 
 
+# The read side of `_serialize_cases`. Every value is built through a declared
+# case; the struct fallback would write the raw discriminant field instead and
+# accept one naming no case, on which an exhaustive `match` is undefined.
+def _deserialize_enum[
+    T: __Enum
+](mut d: Some[Deserializer]) raises DeserializationError -> T:
+    comptime assert has_unique_case_tags[
+        T
+    ](), "two cases resolve to the same wire tag (check RenameAll)"
+    comptime tags = case_tags[T]()
+    var st = d.begin_enum[T, tags]()
+    var idx = st.variant_index()
+    comptime for i in range(len(tags)):
+        if idx == i:
+            st.expect_unit()
+            st.end()
+            return T.__enum_init[i]()
+    raise _unknown_variant(idx)
+
+
+def _deserialize_union[
+    T: __Union
+](mut d: Some[Deserializer]) raises DeserializationError -> T:
+    comptime assert has_unique_case_tags[
+        T
+    ](), "two cases resolve to the same wire tag (check RenameAll)"
+    comptime tags = case_tags[T]()
+    var st = d.begin_enum[T, tags]()
+    var idx = st.variant_index()
+    comptime for i in range(len(tags)):
+        if idx == i:
+            comptime PT = T._EnumEltTypeForCase[i]
+            comptime assert conforms_to(PT, __TupleLike)
+            comptime Ts = TypeList[Trait=AnyType, PT.__element_types]()
+            comptime if Ts.length == 0:
+                st.expect_unit()
+                st.end()
+                return T.__enum_init[i]()
+            elif Ts.length == 1:
+                comptime assert conforms_to(
+                    Ts[0], Base
+                ), "union payloads must be Movable & Deinitable"
+                comptime ET = downcast[Ts[0], Base]
+                var payload = st.expect_payload[ET]()
+                st.end()
+                return T.__enum_init[i, ET](payload^)
+            else:
+                comptime assert conforms_to(
+                    PT, Base
+                ), "union payloads must be Movable & Deinitable"
+                var payload = st.expect_payload[downcast[PT, Base]]()
+                st.end()
+                return _union_from_tuple[T, i](payload^)
+    raise _unknown_variant(idx)
+
+
+# Case `i` of `T` from its payload already gathered in a tuple. `__enum_init`
+# only takes the elements as an argument pack, which a tuple can't be spread
+# into, so this repeats its body with the payload moved in whole.
+def _union_from_tuple[
+    PT: Base, //, T: __Union, i: Int
+](var payload: PT, out result: T):
+    comptime assert PT == T._EnumEltTypeForCase[i]
+    comptime Storage = __UnionStorage[T._enum_case_types]
+    __mlir_op.`lit.ownership.mark_initialized`(__get_mvalue_as_litref(result))
+    var storage = Pointer(to=result.__get_enum_storage())
+    __get_address_as_uninit_lvalue(storage._get_kgen_pointer()) = Storage(
+        unsafe_uninitialized=()
+    )
+    storage[]._discriminant() = Storage._Discriminant(from_int=i)
+    storage[].payload_ptr[i]().unsafe_bitcast[PT]().unsafe_write(payload^)
+
+
 # Lives here, after the extensions, for the same reason as `serialize` in
 # `serialize/impls.mojo`.
 def deserialize[
@@ -524,6 +604,10 @@ def deserialize[
 ](mut d: Some[Deserializer]) raises DeserializationError -> T:
     comptime if conforms_to(T, Deserializable):
         return T.deserialize(d)
+    elif conforms_to(T, __Enum):
+        return _deserialize_enum[T](d)
+    elif conforms_to(T, __Union):
+        return _deserialize_union[T](d)
     elif conforms_to(T, Deinitable):
         return d.expect_struct[T]()
     else:
