@@ -1,6 +1,6 @@
 [workspace]
 name = "emberserde"
-version = "0.2.1"
+version = "0.2.2"
 description = "A format-agnostic serialization framework for Mojo"
 authors = ["Brian Grenier <grenierb96@gmail.com>"]
 channels = [
