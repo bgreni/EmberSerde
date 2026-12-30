@@ -57,6 +57,16 @@ from .field_meta import (
     next_wire_field,
     wire_field_names,
 )
+from .native_enum import (
+    CaseValue,
+    active_case,
+    case_arity,
+    case_count,
+    case_names,
+    is_native_enum,
+    is_plain_enum,
+    resolve_variant,
+)
 from .struct_modifiers import (
     DenyUnknownFields,
     RenameAll,

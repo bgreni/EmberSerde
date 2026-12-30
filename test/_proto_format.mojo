@@ -23,6 +23,9 @@
 #     is not itself a struct field (a nested list, a list element, the root)
 #     is boxed in a message holding it as field 1 (a `Variant`'s arm i as
 #     field i + 1). Tuples are messages with fields 1..n.
+#   * A native `enum` (or a `union` without payloads) is a protobuf enum, the
+#     varint of its case's index; any other `union` is read and written like
+#     a `Variant`, a case without a payload as an empty message.
 #   * Fields are written in field-number order, then the unknown fields.
 #
 # Reading follows upb wherever the spec leaves room: a field of the wrong
@@ -73,6 +76,12 @@ from emberserde.error import (
 )
 from emberserde.field import Default
 from emberserde.field_meta import count_annotations, field_annotations
+from emberserde.native_enum import (
+    CaseValue,
+    case_arity,
+    case_count,
+    is_native_enum,
+)
 from emberserde.struct_modifiers import (
     DenyUnknownFields,
     count_struct_annotations,
@@ -271,9 +280,33 @@ trait ProtoMap:
         ...
 
 
+# A native enum that the framework reads, not its own `Deserializable`.
+comptime _is_native[T: AnyType] = is_native_enum[T] and not conforms_to(
+    T, Deserializable
+)
+
+
+# A native enum none of whose cases has a payload: a protobuf enum.
+def _is_plain_enum[T: AnyType]() -> Bool:
+    comptime if _is_native[T]:
+        comptime for i in range(case_count[T]):
+            comptime if case_arity[T, i] != 0:
+                return False
+        return True
+    else:
+        return False
+
+
 def _desc_of[T: AnyType](enc: Int) -> Desc:
     comptime if conforms_to(T, ProtoType):
         return downcast[T, ProtoType].proto_desc(enc)
+    elif _is_plain_enum[T]():
+        return _scalar_desc(_M_VARINT)
+    elif _is_native[T]:
+        var arms = List[Int]()
+        comptime for i in range(case_count[T]):
+            arms.append(_desc_of[CaseValue[T, i]](enc).mask)
+        return Desc(_M_LEN, False, True, 0, 0, arms^)
     else:
         return _message_desc()
 
@@ -416,10 +449,7 @@ __extension Optional(ProtoMap, ProtoOneofArms, ProtoType):
         enc: Int,
         depth: Int,
     ) raises DeserializationError:
-        comptime if conforms_to(Self.T, ProtoOneofArms):
-            downcast[Self.T, ProtoOneofArms].check_arm(
-                arm, buf, run^, enc, depth
-            )
+        _check_arm[Self.T](arm, buf, run^, enc, depth)
 
     @staticmethod
     def proto_desc(enc: Int) -> Desc:
@@ -463,16 +493,40 @@ __extension Variant(ProtoOneofArms, ProtoType):
         depth: Int,
     ) raises DeserializationError:
         comptime for i in range(Self.Ts.length):
-            comptime AT = Self.Ts[i]
             if arm == i:
-                var sub = ProtoDeserializer[o].of_field(
-                    buf, run^, enc, [], _desc_of[AT](enc), depth
-                )
-                comptime assert conforms_to(
-                    AT, Base
-                ), "Variant arms must be Movable & Deinitable"
-                _ = deserialize[downcast[AT, Base]](sub)
-                return
+                return _discard[Self.Ts[i]](buf, run^, enc, depth)
+
+
+# Reads and drops the occurrences `run` of an arm holding an `AT`.
+def _discard[
+    AT: AnyType, o: MutOrigin
+](
+    buf: Pointer[List[UInt8], o], var run: List[Occ], enc: Int, depth: Int
+) raises DeserializationError:
+    var sub = ProtoDeserializer[o].of_field(
+        buf, run^, enc, [], _desc_of[AT](enc), depth
+    )
+    comptime assert conforms_to(
+        AT, Base
+    ), "enum arms must be Movable & Deinitable"
+    _ = deserialize[downcast[AT, Base]](sub)
+
+
+def _check_arm[
+    T: AnyType, o: MutOrigin
+](
+    arm: Int,
+    buf: Pointer[List[UInt8], o],
+    var run: List[Occ],
+    enc: Int,
+    depth: Int,
+) raises DeserializationError:
+    comptime if conforms_to(T, ProtoOneofArms):
+        downcast[T, ProtoOneofArms].check_arm(arm, buf, run^, enc, depth)
+    elif _is_native[T]:
+        comptime for i in range(case_count[T]):
+            if arm == i:
+                return _discard[CaseValue[T, i]](buf, run^, enc, depth)
 
 
 __extension OwnedPointer(ProtoType):
@@ -750,6 +804,11 @@ struct ProtoSerializer[origin: MutOrigin](Serializer):
             wrap_number=-1,
             enc=self.enc,
         )
+
+    def serialize_unit_variant[
+        T: AnyType, variant: String
+    ](mut self, idx: UInt32) raises SerializationError:
+        self._scalar(_Raw(_VARINT, UInt64(idx)))
 
 
 # Packed scalars collect in `packed` and are written as one occurrence at
@@ -1617,6 +1676,14 @@ struct ProtoDeserializer[origin: MutOrigin](Deserializer):
     def begin_enum[
         T: AnyType, arm_names: List[String]
     ](mut self) raises DeserializationError -> Self.EnumType:
+        comptime if _is_plain_enum[T]():
+            return ProtoEnumDe(
+                buf=self.buf,
+                idx=Int(self._scalar[DType.uint64](_ENC_VARINT)),
+                payload=[],
+                enc=self.enc,
+                depth=self.depth,
+            )
         var numbers: List[Int]
         var cands: List[Occ]
         var depth: Int
@@ -1633,15 +1700,15 @@ struct ProtoDeserializer[origin: MutOrigin](Deserializer):
                 numbers.copy(), _desc_of[T](self.enc).arms.copy()
             )
             depth = self._nested()
+        comptime assert (
+            conforms_to(T, ProtoOneofArms) or _is_native[T]
+        ), "begin_enum is only reached for a Variant or a native enum"
         if not cands:
             raise _absent()
         var last = cands[len(cands) - 1].number
         var first = len(cands) - 1
         while first > 0 and cands[first - 1].number == last:
             first -= 1
-        comptime assert conforms_to(
-            T, ProtoOneofArms
-        ), "begin_enum is only reached for a Variant"
         var at = 0
         while at < first:
             var end = at
@@ -1651,9 +1718,7 @@ struct ProtoDeserializer[origin: MutOrigin](Deserializer):
                 end += 1
             for k in range(len(numbers)):
                 if numbers[k] == cands[at].number:
-                    downcast[T, ProtoOneofArms].check_arm(
-                        k, self.buf, run^, self.enc, depth
-                    )
+                    _check_arm[T](k, self.buf, run^, self.enc, depth)
                     break
             at = end
         var payload = List[Occ]()
@@ -1867,12 +1932,16 @@ struct ProtoTupleDe[origin: MutOrigin](TupleDerState):
 struct ProtoEnumDe[origin: MutOrigin](EnumDerState):
     var buf: Pointer[List[UInt8], Self.origin]
     var idx: Int
+    # Empty only for a protobuf enum, which is its index alone.
     var payload: List[Occ]
     var enc: Int
     var depth: Int
 
     def variant_index(mut self) raises DeserializationError -> Int:
         return self.idx
+
+    def expect_unit(mut self) raises DeserializationError:
+        pass
 
     def expect_payload[T: AnyType](mut self) raises DeserializationError -> T:
         var sub = ProtoDeserializer[Self.origin].of_field(

@@ -191,9 +191,10 @@ trait Serializer:
     ](mut self) raises SerializationError -> Self.TupleType:
         ...
 
-    # Externally-tagged sum type. `T` is the enum type; `variant` is
-    # the active arm's tag (a struct-level `Rename`, or its canonical type
-    # name as the fallback); `idx` is the arm's position (the discriminant a binary format
+    # Externally-tagged sum type: a `Variant`, or a native `union`. `T` is the
+    # enum type; `variant` is the active arm's tag (a struct-level `Rename`,
+    # or its canonical type name as the fallback; a native case's name);
+    # `idx` is the arm's position (the discriminant a binary format
     # would write). Self-describing formats key on `variant`; non-self-
     # describing formats key on `idx`. `idx` is the stable default for real
     # formats — a fallback name tag embeds module paths and stdlib spellings,
@@ -203,6 +204,19 @@ trait Serializer:
         T: AnyType, variant: String
     ](mut self, idx: UInt32) raises SerializationError -> Self.EnumType:
         ...
+
+    # A case of a native `enum`; `variant` and `idx` are as in `begin_enum`.
+    # The default writes an empty tuple as the payload, which is nothing at
+    # all where tuples are not framed. A format that overrides it reads its
+    # form back in `begin_enum` (see `is_plain_enum`) and
+    # `EnumDerState.expect_unit`. A text format should, before anyone stores
+    # its output: the default form is an odd one for a name.
+    def serialize_unit_variant[
+        T: AnyType, variant: String
+    ](mut self, idx: UInt32) raises SerializationError:
+        var st = self.begin_enum[T, variant](idx)
+        st.serialize_payload(Tuple())
+        st.end()
 
     # FRAMEWORK DRIVER, not a format hook: this default body (and
     # `serialize_struct`'s) is the framework's logic riding on the trait for

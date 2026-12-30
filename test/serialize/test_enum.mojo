@@ -1,8 +1,14 @@
 from std.utils import Variant
-from std.testing import assert_equal, TestSuite
+from std.testing import assert_equal, assert_false, assert_raises, TestSuite
 from _debug_format import debug_string
+from _json_format import to_json
+from _proto_format import ProtoOneof, to_proto, wire
 from _token_format import to_tokens
+from _xml_format import XmlAttr, XmlMixed, XmlText, to_xml
+from emberserde import RenameAll, Serializable, Serializer
+from emberserde.error import SerializationError
 from emberserde.field import Rename
+from emberserde.native_enum import _all_unique, case_names
 
 
 @fieldwise_init
@@ -73,6 +79,180 @@ def test_variant_tokens_second_arm() raises:
     assert_equal(len(toks), 2)
     assert_equal(toks[0], "1")
     assert_equal(toks[1], "hi")
+
+
+@__annotation(RenameAll(.CamelCase))
+enum Color(Equatable, Hashable, Writable):
+    case red
+    case dark_blue
+
+
+# A payload type without a default.
+@fieldwise_init
+struct Pin(Copyable, Writable):
+    var n: Int
+
+
+union Shape(Copyable, Writable):
+    case empty()
+    case circle(Float64)
+    case rect(Int, String)
+    case pins(Pin, Pin)
+    case tint(Color)
+
+
+def test_native_enum_case() raises:
+    var c = Color.dark_blue
+    assert_equal(debug_string(c), "darkBlue")
+    assert_equal(to_json(c), '"darkBlue"')
+    assert_equal(to_xml(c), "<value>darkBlue</value>")
+    assert_equal(to_tokens(c), ["1"])
+    # A protobuf enum: the packed or bare varint of its index.
+    assert_equal(to_proto(c), wire("01"))
+    var l: List[Color] = [.red, .dark_blue]
+    assert_equal(to_proto(l), wire("0a 02 00 01"))
+
+
+def test_union_case_without_payload() raises:
+    var s = Shape.empty()
+    assert_equal(debug_string(s), "empty(())")
+    assert_equal(to_json(s), '{"empty":[]}')
+    assert_equal(to_xml(s), '<value variant="empty"></value>')
+    assert_equal(to_tokens(s), ["0"])
+    assert_equal(to_proto(s), wire("0a 00"))
+
+
+def test_union_case_with_one_element() raises:
+    var s = Shape.circle(1.5)
+    assert_equal(debug_string(s), "circle(1.5)")
+    assert_equal(to_json(s), '{"circle":1.5}')
+    assert_equal(to_xml(s), '<value variant="circle">1.5</value>')
+    assert_equal(to_tokens(s), ["1", "1.5"])
+    assert_equal(to_proto(s), wire("11 00 00 00 00 00 00 f8 3f"))
+
+
+def test_union_case_with_several_elements() raises:
+    var s = Shape.rect(3, "x")
+    assert_equal(debug_string(s), 'rect((3, "x"))')
+    assert_equal(to_json(s), '{"rect":[3,"x"]}')
+    assert_equal(
+        to_xml(s), '<value variant="rect"><item>3</item><item>x</item></value>'
+    )
+    assert_equal(to_tokens(s), ["2", "3", "x"])
+    assert_equal(to_proto(s), wire("1a 05 08 03 12 01 78"))
+
+
+def test_enum_inside_a_union() raises:
+    var s = Shape.tint(.dark_blue)
+    assert_equal(to_json(s), '{"tint":"darkBlue"}')
+    assert_equal(to_xml(s), '<value variant="tint">darkBlue</value>')
+    assert_equal(to_proto(s), wire("28 01"))
+
+
+def test_native_enum_as_map_key() raises:
+    var m: Dict[Color, Int] = {Color.red: 1, Color.dark_blue: 2}
+    assert_equal(debug_string(m), "{red: 1, darkBlue: 2}")
+    assert_equal(to_json(m), '{"red":1,"darkBlue":2}')
+
+
+# The tag is the case's declared name whatever characters it is made of, so
+# a backquoted one spells a wire name the policies cannot.
+enum Odd:
+    case `x-1`
+    case `a"b`
+
+
+def test_backquoted_case_names() raises:
+    assert_equal(to_json(Odd.`x-1`), '"x-1"')
+    assert_equal(to_json(Odd.`a"b`), '"a\\"b"')
+
+
+@__annotation(RenameAll(.CamelCase))
+enum Colliding:
+    case foo_bar
+    case fooBar
+
+
+def test_colliding_case_names_are_found() raises:
+    # What `checked_case_names` fails the build on.
+    assert_false(_all_unique(case_names[Colliding]()))
+
+
+def test_native_enum_as_variant_arm() raises:
+    assert_equal(
+        to_json(Variant[Int64, Color](Color.red)), '{"test_enum.Color":"red"}'
+    )
+    assert_equal(to_json(Variant[Int64, Named2](Named2.on)), '{"switch":"on"}')
+
+
+@__annotation(Rename("switch"))
+enum Named2:
+    case on
+    case off
+
+
+# A type's own conformance is used in place of its cases.
+enum Level(Serializable):
+    case low
+    case high
+
+    def serialize(self, mut s: Some[Serializer]) raises SerializationError:
+        s.serialize_number(Int64(10 if self == .low else 20))
+
+
+def test_own_conformance_wins() raises:
+    assert_equal(to_json(Level.high), "20")
+
+
+@fieldwise_init
+struct Page:
+    @__annotation(XmlAttr())
+    var color: Color
+
+    @__annotation(XmlText())
+    var body: Color
+
+
+def test_native_enum_as_xml_attribute_and_text() raises:
+    assert_equal(
+        to_xml(Page(.dark_blue, .red)),
+        '<Page color="darkBlue">red</Page>',
+    )
+
+
+@fieldwise_init
+struct Prose(Movable):
+    @__annotation(XmlMixed())
+    var parts: List[Inline]
+
+
+union Inline(Copyable):
+    case `#text`(String)
+    case br()
+    case b(String)
+
+
+def test_union_as_xml_mixed_content() raises:
+    assert_equal(
+        to_xml(Prose([.`#text`("a"), .br(), .b("c")])),
+        "<Prose>a<br></br><b>c</b></Prose>",
+    )
+
+
+@fieldwise_init
+struct Drawing(Movable):
+    var color: Color
+
+    @__annotation(ProtoOneof[4, 9, 10, 11, 12]())
+    var shape: Shape
+
+
+def test_union_as_proto_oneof() raises:
+    # An enum's first case is its zero, which is not written.
+    assert_equal(
+        to_proto(Drawing(.dark_blue, .tint(.red))), wire("08 01 60 00")
+    )
+    assert_equal(to_proto(Drawing(.red, .empty())), wire("22 00"))
 
 
 def main() raises:

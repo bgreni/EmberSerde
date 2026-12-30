@@ -419,10 +419,22 @@ the field was written in.
 
 ### Enums
 
-Mojo has no native enums; `Variant` fills the role and is externally tagged
-on the wire. Put a `Rename` on each arm's struct for a stable tag, otherwise
-the tag falls back to the arm's canonical type name (which embeds module paths and
-stdlib spellings, so treat that as debug-only).
+Types declared with `enum` or `union` need no conformance. An `enum` is its
+case's name; a `union` is externally tagged, whatever its case holds: the only
+element, else a tuple of all of them. A case is spelled as declared, or under
+the type's `RenameAll`; two cases with one name fail the build.
+
+```mojo
+@__annotation(RenameAll(.KebabCase))
+union Shape:
+    case not_drawn()              # wire: {"not-drawn":[]}
+    case circle(Float64)          # wire: {"circle":1.5}
+    case rect(Float64, Float64)   # wire: {"rect":[3.0,4.0]}
+```
+
+`Variant` is tagged the same way, by arm. Put a `Rename` on each arm's struct
+for a stable tag, otherwise the tag falls back to the arm's canonical type name
+(which embeds module paths and stdlib spellings, so treat that as debug-only).
 
 ```mojo
 from std.utils import Variant
@@ -446,7 +458,7 @@ comptime Shape = Variant[Circle, Square]
 # wire: {"circle":{"radius":2.0}}
 ```
 
-Non-self-describing formats key on the arm *index* instead of the name.
+Non-self-describing formats key on the case or arm *index* instead of the name.
 
 ### Missing, unknown, and duplicate fields
 
@@ -477,7 +489,8 @@ at .inner.y: expected a number (TypeMismatch)
 Round-trip out of the box: `Bool`, `String`, `Int`, `Float64`, and every
 other `SIMD` scalar and vector, `Codepoint`, `ComplexSIMD`, `Optional`,
 `Variant`, `Tuple`, `List`, `Array`, `Set`, `Dict`, `Deque`, `LinkedList`,
-`Counter`, `OwnedPointer`, `ArcPointer`, and any plain struct via reflection.
+`Counter`, `OwnedPointer`, `ArcPointer`, any `enum` or `union`, and any plain
+struct via reflection.
 Recursive types work through `List[Self]`.
 
 Serialize-only, since they are non-owning views: `StringSlice`, `Pointer`,
@@ -504,6 +517,12 @@ numeric width. The state structs are bound by `SeqSerState`, `MapSerState`,
 `StructSerState`, `TupleSerState`, `EnumSerState` and their `*DerState`
 counterparts; the framework drives them (`serialize_element`,
 `serialize_field`, `expect_field_index`, `end`, ...).
+
+An `enum`'s case goes through `serialize_unit_variant` and
+`EnumDerState.expect_unit`, which default to an empty tuple as the payload.
+Override both to write such a case as its bare name, and have `begin_enum`
+accept only that when `is_plain_enum[T]`. `resolve_variant` turns a tag into the
+index.
 
 Two methods on the traits are **framework drivers, not hooks**:
 `serialize_struct` and `expect_struct` hold the reflection, rename, skip, and

@@ -383,6 +383,11 @@ trait EnumDerState(Deinitable):
     def expect_payload[T: AnyType](mut self) raises DeserializationError -> T:
         ...
 
+    # In `expect_payload`'s place for a case of a native `enum`: the read
+    # side of `serialize_unit_variant`, with a matching default.
+    def expect_unit(mut self) raises DeserializationError:
+        _ = self.expect_payload[Tuple[]]()
+
     def end(mut self) raises DeserializationError:
         ...
 
@@ -439,10 +444,11 @@ trait Deserializer:
     ](mut self) raises DeserializationError -> Self.TupleType:
         ...
 
-    # Externally-tagged sum type. `arm_names` are the variant's arm type names
-    # in declaration order (the impl supplies them since `reflect` cannot
-    # enumerate variant arms); the format maps the wire tag to a position in
-    # this list, surfaced via `EnumDerState.variant_index`. A comptime
+    # Externally-tagged sum type. `arm_names` are the variant's arm type names,
+    # or a native `enum`/`union`'s case names, in declaration order (the impl
+    # supplies them since `reflect` cannot enumerate either); the format maps
+    # the wire tag to a position in this list (`resolve_variant`), surfaced
+    # via `EnumDerState.variant_index`. A comptime
     # parameter — mirroring the serialize side — so name-tagged formats can
     # intern the candidates instead of heap-building a list per value.
     def begin_enum[

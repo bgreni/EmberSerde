@@ -57,5 +57,15 @@ def test_error_path_nested_tuple_index() raises:
     assert_equal(path, "[1][1]")
 
 
+@fieldwise_init
+struct NoDefault(Movable):
+    var s: Int
+
+
+def test_elements_need_no_default() raises:
+    var t = from_debug[Tuple[Int, NoDefault]]("(1, NoDefault { s: 2 })")
+    assert_equal(t[1].s, 2)
+
+
 def main() raises:
     TestSuite.discover_tests[__functions_in_module()]().run()

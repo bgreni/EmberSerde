@@ -12,7 +12,6 @@
 # reconstructs a `DebugSerializer[origin]` over the shared buffer. No
 # `UnsafePointer`, no erased `MutAnyOrigin`.
 
-from std.collections.string.string_span import get_static_string
 from std.reflection import reflect
 
 from emberserde.serialize import (
@@ -38,8 +37,10 @@ from emberserde.deserialize import (
 from emberserde.error import (
     SerializationError,
     DeserializationError,
+    DerErrorKind,
 )
 from emberserde.field_meta import field_index
+from emberserde.native_enum import is_plain_enum, resolve_variant
 from emberserde.utils import Base
 from _text_utils import TextCursor
 
@@ -208,6 +209,11 @@ struct DebugSerializer[origin: MutOrigin](Serializer):
         self.out[] += "("
         return DebugEnum(out=self.out)
 
+    def serialize_unit_variant[
+        T: AnyType, variant: String
+    ](mut self, idx: UInt32) raises SerializationError:
+        self.out[] += variant
+
 
 def debug_string[T: AnyType, //](value: T) raises SerializationError -> String:
     var buf = String()
@@ -364,15 +370,27 @@ struct DebugTupleDe[origin: MutOrigin](TupleDerState):
 struct DebugEnumDe[origin: MutOrigin](EnumDerState):
     var cursor: Pointer[TextCursor, Self.origin]
     var idx: Int
+    # The tag stood alone, with no `(payload)` after it.
+    var bare: Bool
 
     def variant_index(mut self) raises DeserializationError -> Int:
         return self.idx
 
     def expect_payload[T: AnyType](mut self) raises DeserializationError -> T:
+        if self.bare:
+            self.cursor[].expect_lit("(")
         var sub = DebugDeserializer(cursor=self.cursor)
         return deserialize[T](sub)
 
+    def expect_unit(mut self) raises DeserializationError:
+        if not self.bare:
+            raise DeserializationError(
+                String("the case has no payload"), DerErrorKind.TypeMismatch
+            )
+
     def end(mut self) raises DeserializationError:
+        if self.bare:
+            return
         self.cursor[].skip_ws()
         self.cursor[].expect_lit(")")
 
@@ -458,24 +476,29 @@ struct DebugDeserializer[origin: MutOrigin](Deserializer):
         return DebugTupleDe(cursor=self.cursor, first=True)
 
     # Reads the arm-name tag up to the opening `(`, resolves it to an arm index
-    # via `arm_names`; the matching `)` is `end`'s job. Only called for
-    # `Variant` targets, so no ambiguity with tuples/structs.
+    # via `arm_names`; the matching `)` is `end`'s job. Only called for enum
+    # targets, so no ambiguity with tuples/structs. Where a case may have no
+    # payload its name can also end at whatever follows the value; elsewhere
+    # a tag is a type name, which may hold any of those characters itself.
     def begin_enum[
         T: AnyType, arm_names: List[String]
     ](mut self) raises DeserializationError -> Self.EnumType:
         self.cursor[].skip_ws()
         var start = self.cursor[].pos
         while not self.cursor[].at_end() and self.cursor[].peek() != ord("("):
+            comptime if is_plain_enum[T]:
+                if chr(self.cursor[].peek()) in " ,:)]}":
+                    break
             self.cursor[].advance()
         var name = self.cursor[].slice(start, self.cursor[].pos)
-        self.cursor[].expect_lit("(")
-        var idx = -1
-        # `comptime for` over the interned candidates: no per-value list.
-        comptime for i in range(len(arm_names)):
-            comptime an = get_static_string[arm_names[i]]()
-            if idx == -1 and name == an:
-                idx = i
-        return DebugEnumDe(cursor=self.cursor, idx=idx)
+        var bare = is_plain_enum[T] and self.cursor[].peek() != ord("(")
+        if not bare:
+            self.cursor[].expect_lit("(")
+        return DebugEnumDe(
+            cursor=self.cursor,
+            idx=resolve_variant[T, arm_names](name),
+            bare=bare,
+        )
 
     # `expect_struct` is intentionally NOT implemented here: the framework's
     # reflection-driven default on `Deserializer` drives the framing above.

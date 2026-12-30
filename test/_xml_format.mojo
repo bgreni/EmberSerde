@@ -17,7 +17,9 @@
 # `XmlAttr` fields as attributes and an `XmlText` field as its text. A list
 # field is its elements, one element each under the field's name; a map
 # field is one `<name><key/><value/></name>` per entry; a tuple is `<item>`
-# children; a variant is `<name variant="Arm">payload</name>`. An absent
+# children; a variant is `<name variant="Arm">payload</name>`, and a native
+# case without a payload just text, `<name>case</name>` or an attribute's or
+# `XmlText` field's value (as mixed content, the element `<case/>`). An absent
 # `Optional` field is omitted, and `nil="true"` marks `None` where an element
 # must be written (inside lists and tuples, at the root). Inside a list or
 # tuple, a nested list is boxed as `<item>` children and a map as `<entry>`
@@ -68,6 +70,7 @@ from emberserde.field_meta import (
     name_matches,
     static_wire_name,
 )
+from emberserde.native_enum import is_plain_enum, resolve_variant
 from emberserde.struct_modifiers import (
     DenyUnknownFields,
     arm_tag,
@@ -813,6 +816,15 @@ struct XmlSerializer[origin: MutOrigin](Serializer):
             scope=self.scope.copy(),
             text=False,
         )
+
+    def serialize_unit_variant[
+        T: AnyType, variant: String
+    ](mut self, idx: UInt32) raises SerializationError:
+        if self.mode != _PART:
+            return self._leaf(variant)
+        var st = self.begin_enum[T, variant](idx)
+        st.serialize_payload(Tuple())
+        st.end()
 
 
 def to_xml[T: AnyType, //](value: T) raises SerializationError -> String:
@@ -2663,11 +2675,19 @@ struct XmlEnumDe[origin: MutOrigin](EnumDerState):
     # an element named by its arm rather than carrying a `variant` tag.
     var text: Optional[String]
     var payload: Bool
+    # The tag was the whole value, as text.
+    var bare: Bool
 
     def variant_index(mut self) raises DeserializationError -> Int:
         return self.idx
 
+    def expect_unit(mut self) raises DeserializationError:
+        if not self.bare:
+            _ = self.expect_payload[Tuple[]]()
+
     def expect_payload[T: AnyType](mut self) raises DeserializationError -> T:
+        if self.bare:
+            raise _mismatch(String("expected a `variant` attribute"))
         var sub = XmlDe(
             cur=self.cur,
             mode=_TEXT if self.text else _ELEMENT,
@@ -2733,6 +2753,7 @@ struct XmlDe[origin: MutOrigin](Deserializer):
                 name=self.name,
                 text=self.text.copy(),
                 payload=False,
+                bare=False,
             )
         var ev = self.cur[].peek()
         comptime for i in range(len(arm_names)):
@@ -2745,8 +2766,22 @@ struct XmlDe[origin: MutOrigin](Deserializer):
                 DerErrorKind.UnknownVariant,
             )
         return XmlEnumDe(
-            cur=self.cur, idx=idx, name=self.name, text=None, payload=False
+            cur=self.cur,
+            idx=idx,
+            name=self.name,
+            text=None,
+            payload=False,
+            bare=False,
         )
+
+    # Whether an enum here is a tag written as text: always, but in an
+    # element with a `variant` attribute that is not its enclosing enum's.
+    def _is_leaf(self) raises DeserializationError -> Bool:
+        if self.mode != _FIELD and self.mode != _ELEMENT:
+            return True
+        ref r = self.cur[]
+        r.skip_misc()
+        return self.payload or not _attr_of(r.peek(), "variant")
 
     def _element(self, what: StaticString) raises DeserializationError:
         if self.mode == _MIXED or self.mode == _PART or self.mode == _TEXT_PART:
@@ -2941,6 +2976,17 @@ struct XmlDe[origin: MutOrigin](Deserializer):
     ](mut self) raises DeserializationError -> Self.EnumType:
         if self.mode == _TEXT_PART or self.mode == _PART:
             return self._part[arm_names]()
+        comptime if is_plain_enum[T]:
+            if self._is_leaf():
+                var tag = self._leaf()
+                return XmlEnumDe(
+                    cur=self.cur,
+                    idx=resolve_variant[T, arm_names](tag.strip()),
+                    name=self.name,
+                    text=None,
+                    payload=False,
+                    bare=True,
+                )
         self._element("a variant")
         ref r = self.cur[]
         r.skip_misc()
@@ -2950,13 +2996,13 @@ struct XmlDe[origin: MutOrigin](Deserializer):
         var tag = _attr_of(ev, "variant")
         if not tag:
             raise _mismatch(String("expected a `variant` attribute"))
-        var idx = -1
-        comptime for i in range(len(arm_names)):
-            comptime an = get_static_string[arm_names[i]]()
-            if idx == -1 and tag.value() == an:
-                idx = i
         return XmlEnumDe(
-            cur=self.cur, idx=idx, name=self.name, text=None, payload=True
+            cur=self.cur,
+            idx=resolve_variant[T, arm_names](tag.value()),
+            name=self.name,
+            text=None,
+            payload=True,
+            bare=False,
         )
 
 
