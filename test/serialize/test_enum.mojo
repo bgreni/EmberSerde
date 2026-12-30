@@ -1,9 +1,11 @@
 from std.utils import Variant
 from std.testing import assert_equal, assert_false, assert_raises, TestSuite
+from _csv_format import to_csv
 from _debug_format import debug_string
 from _json_format import to_json
 from _proto_format import ProtoOneof, to_proto, wire
 from _token_format import to_tokens
+from _toml_format import to_toml
 from _xml_format import XmlAttr, XmlMixed, XmlText, to_xml
 from emberserde import RenameAll, Serializable, Serializer
 from emberserde.error import SerializationError
@@ -103,7 +105,7 @@ union Shape(Copyable, Writable):
 
 def test_native_enum_case() raises:
     var c = Color.dark_blue
-    assert_equal(debug_string(c), "darkBlue")
+    assert_equal(debug_string(c), '"darkBlue"')
     assert_equal(to_json(c), '"darkBlue"')
     assert_equal(to_xml(c), "<value>darkBlue</value>")
     assert_equal(to_tokens(c), ["1"])
@@ -149,9 +151,23 @@ def test_enum_inside_a_union() raises:
     assert_equal(to_proto(s), wire("28 01"))
 
 
+@fieldwise_init
+struct Swatch(Copyable):
+    var color: Color
+    var n: Int
+
+
+# Neither format has any code for enums: a case is a string.
+def test_native_enum_as_a_string() raises:
+    var s = Swatch(.dark_blue, 1)
+    var rows: List[Swatch] = [s.copy()]
+    assert_equal(to_csv(rows), "color,n\ndarkBlue,1\n")
+    assert_equal(to_toml(s), 'color = "darkBlue"\nn = 1\n')
+
+
 def test_native_enum_as_map_key() raises:
     var m: Dict[Color, Int] = {Color.red: 1, Color.dark_blue: 2}
-    assert_equal(debug_string(m), "{red: 1, darkBlue: 2}")
+    assert_equal(debug_string(m), '{"red": 1, "darkBlue": 2}')
     assert_equal(to_json(m), '{"red":1,"darkBlue":2}')
 
 

@@ -205,6 +205,11 @@ struct TokenSerializer[origin: MutOrigin](Serializer):
         self.out[].append(String(idx))
         return TokenEnumSer(out=self.out)
 
+    def serialize_unit_variant[
+        T: AnyType, variant: String
+    ](mut self, idx: UInt32) raises SerializationError:
+        self.out[].append(String(idx))
+
 
 def to_tokens[
     T: AnyType, //
@@ -415,6 +420,11 @@ struct TokenDeserializer[origin: MutOrigin](Deserializer):
         # Binary-shaped: the discriminant index is read straight off the wire;
         # `arm_names` is unused because the wire carries no name to resolve.
         return TokenEnumDe(cursor=self.cursor, idx=self.cursor[].next_count())
+
+    def expect_unit_variant[
+        T: AnyType, names: List[String]
+    ](mut self) raises DeserializationError -> Int:
+        return self.cursor[].next_count()
 
 
 def from_tokens[

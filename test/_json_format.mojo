@@ -8,8 +8,7 @@
 #
 # Wire form: compact canonical JSON out, whitespace-tolerant in. Structs and
 # maps are `{...}` with names/keys on the wire; seqs and tuples are `[...]`;
-# enums are externally tagged `{"Arm":payload}`, a native case without a
-# payload being just `"case"` (`{"case":null}` is also read); a present `Optional` is the
+# enums are externally tagged `{"Arm":payload}`; a present `Optional` is the
 # bare payload and `None` is `null`; bytes are an array of numbers.
 # Non-string map keys are stringified (quoted) on write and unwrapped from
 # their quotes on read, serde_json-style. It follows the same pointer-handle
@@ -222,11 +221,6 @@ struct JsonSerializer[origin: MutOrigin](Serializer):
         write_quoted(self.out[], variant)
         self.out[] += ":"
         return JsonEnumSer(out=self.out)
-
-    def serialize_unit_variant[
-        T: AnyType, variant: String
-    ](mut self, idx: UInt32) raises SerializationError:
-        write_quoted(self.out[], variant)
 
 
 def to_json[T: AnyType, //](value: T) raises SerializationError -> String:
@@ -575,8 +569,6 @@ struct JsonTupleDe[origin: MutOrigin, repeat: RepeatPolicy](TupleDerState):
 struct JsonEnumDe[origin: MutOrigin, repeat: RepeatPolicy](EnumDerState):
     var cursor: Pointer[TextCursor, Self.origin]
     var idx: Int
-    # An `enum`'s case: the tag was the whole value, a bare string.
-    var bare: Bool
 
     def variant_index(mut self) raises DeserializationError -> Int:
         return self.idx
@@ -585,12 +577,7 @@ struct JsonEnumDe[origin: MutOrigin, repeat: RepeatPolicy](EnumDerState):
         var sub = JsonDeserializer[Self.origin, Self.repeat](cursor=self.cursor)
         return deserialize[T](sub)
 
-    def expect_unit(mut self) raises DeserializationError:
-        pass
-
     def end(mut self) raises DeserializationError:
-        if self.bare:
-            return
         self.cursor[].skip_ws()
         self.cursor[].expect_lit("}")
 
@@ -686,19 +673,10 @@ struct JsonDeserializer[
 
     # Externally tagged `{"Arm":payload}`: consume up to and including the
     # `:`, resolve the arm name to an index; the closing `}` is `end`'s job.
-    # A native `enum`'s case is just its name.
     def begin_enum[
         T: AnyType, arm_names: List[String]
     ](mut self) raises DeserializationError -> Self.EnumType:
         self.cursor[].skip_ws()
-        comptime if is_plain_enum[T]:
-            if self.cursor[].peek() != ord('"'):
-                raise _mismatch(String("expected an enum case"))
-            return JsonEnumDe[Self.origin, Self.repeat](
-                cursor=self.cursor,
-                idx=resolve_variant[T, arm_names](self.cursor[].read_quoted()),
-                bare=True,
-            )
         if self.cursor[].peek() != ord("{"):
             raise _mismatch(String("expected an object"))
         self.cursor[].expect_lit("{")
@@ -710,7 +688,6 @@ struct JsonDeserializer[
         return JsonEnumDe[Self.origin, Self.repeat](
             cursor=self.cursor,
             idx=resolve_variant[T, arm_names](name),
-            bare=False,
         )
 
     # Mirrors EmberJson's six `expect_*_bytes` parser entry points: one

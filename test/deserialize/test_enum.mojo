@@ -2,10 +2,12 @@ from std.utils import Variant
 from std.testing import assert_equal, assert_true, assert_raises, TestSuite
 from std.ffi import _Global
 from std.memory import OwnedPointer
+from _csv_format import from_csv
 from _debug_format import from_debug
 from _json_format import from_json
 from _proto_format import ProtoOneof, from_proto, wire
 from _token_format import from_tokens
+from _toml_format import from_toml
 from _xml_format import XmlAttr, XmlMixed, XmlText, from_xml
 from emberserde import (
     Deserializable,
@@ -124,16 +126,35 @@ def _is[T: Writable](got: T, expected: StringSpan) raises:
 
 
 def test_native_enum_case() raises:
-    _is(from_debug[Color]("darkBlue"), "Color.dark_blue")
+    _is(from_debug[Color]('"darkBlue"'), "Color.dark_blue")
     _is(from_json[Color]('"darkBlue"'), "Color.dark_blue")
     _is(from_xml[Color]("<c>darkBlue</c>"), "Color.dark_blue")
-    _is(from_xml[Color]('<c variant="darkBlue"/>'), "Color.dark_blue")
     _is(from_tokens[Color](["1"]), "Color.dark_blue")
     _is(from_proto[Color](wire("01")), "Color.dark_blue")
     _is(
         from_proto[List[Color]](wire("0a 02 00 01")),
         "[Color.red, Color.dark_blue]",
     )
+
+
+@fieldwise_init
+struct Swatch(Copyable, Writable):
+    var color: Color
+    var n: Int
+
+
+# Neither format has any code for enums: a case is a string.
+def test_native_enum_as_a_string() raises:
+    _is(
+        from_csv[List[Swatch]]("color,n\ndarkBlue,1\n"),
+        "[Swatch(color=Color.dark_blue, n=1)]",
+    )
+    _is(
+        from_toml[Swatch]('color = "darkBlue"\nn = 1\n'),
+        "Swatch(color=Color.dark_blue, n=1)",
+    )
+    with assert_raises(contains="unknown variant: blue"):
+        _ = from_toml[Swatch]('color = "blue"\nn = 1\n')
 
 
 def test_union_case_without_payload() raises:
@@ -203,7 +224,7 @@ def test_unknown_case() raises:
     for json in ['{"red":[]}', '{"red":null}', "null"]:
         assert_true(_error[Color](json) != "accepted", json)
     with assert_raises(contains="unknown variant: blue"):
-        _ = from_debug[Color]("blue")
+        _ = from_debug[Color]('"blue"')
     with assert_raises(contains="unknown variant: blue"):
         _ = from_xml[Color]("<c>blue</c>")
 

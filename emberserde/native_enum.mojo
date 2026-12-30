@@ -45,8 +45,7 @@ comptime CaseValue[T: AnyType, i: Int]: AnyType = _Elements[T, i][0] if (
 ) else _Payloads[T][i]
 
 
-# Whether `T` is declared with `enum`, so that no case has a payload and a
-# text format writes one as its name alone (`serialize_unit_variant`). A
+# Whether `T` is declared with `enum`, so that no case has a payload. A
 # `union` is tagged like a `Variant` whatever its cases hold.
 comptime is_plain_enum[T: AnyType] = conforms_to(T, __Enum)
 

@@ -1,5 +1,6 @@
 from emberserde.utils import unimplemented, Base
 from std.builtin.rebind import downcast
+from std.collections.string.string_span import get_static_string
 from std.reflection import (
     reflect,
 )
@@ -205,18 +206,13 @@ trait Serializer:
     ](mut self, idx: UInt32) raises SerializationError -> Self.EnumType:
         ...
 
-    # A case of a native `enum`; `variant` and `idx` are as in `begin_enum`.
-    # The default writes an empty tuple as the payload, which is nothing at
-    # all where tuples are not framed. A format that overrides it reads its
-    # form back in `begin_enum` (see `is_plain_enum`) and
-    # `EnumDerState.expect_unit`. A text format should, before anyone stores
-    # its output: the default form is an odd one for a name.
+    # A case of a native `enum`: its name, as a string. A format whose reader
+    # goes by position can write `idx` instead, along with
+    # `Deserializer.expect_unit_variant`.
     def serialize_unit_variant[
         T: AnyType, variant: String
     ](mut self, idx: UInt32) raises SerializationError:
-        var st = self.begin_enum[T, variant](idx)
-        st.serialize_payload(Tuple())
-        st.end()
+        self.serialize_string(get_static_string[variant]())
 
     # FRAMEWORK DRIVER, not a format hook: this default body (and
     # `serialize_struct`'s) is the framework's logic riding on the trait for

@@ -540,24 +540,28 @@ def _deserialize_native_enum[
     T: Deinitable
 ](mut d: Some[Deserializer], out result: T) raises DeserializationError:
     comptime names = checked_case_names[T]()
-    var st = d.begin_enum[T, names]()
-    var idx = st.variant_index()
-    comptime for i in range(case_count[T]):
-        if idx == i:
-            comptime if is_plain_enum[T]:
-                st.expect_unit()
-                st.end()
+    comptime if is_plain_enum[T]:
+        var idx = d.expect_unit_variant[T, names]()
+        comptime for i in range(case_count[T]):
+            if idx == i:
                 result = make_unit_case[T, i]()
-            else:
+                _validate_struct[T](result)
+                return
+        raise _unknown_index(idx)
+    else:
+        var st = d.begin_enum[T, names]()
+        var idx = st.variant_index()
+        comptime for i in range(case_count[T]):
+            if idx == i:
                 comptime assert conforms_to(
                     CaseValue[T, i], Base
                 ), "union payloads must be Movable & Deinitable"
                 var value = st.expect_payload[downcast[CaseValue[T, i], Base]]()
                 st.end()
                 result = make_case[T, i](rebind_var[CaseValue[T, i]](value^))
-            _validate_struct[T](result)
-            return
-    raise _unknown_index(idx)
+                _validate_struct[T](result)
+                return
+        raise _unknown_index(idx)
 
 
 # Lives here, after the extensions, for the same reason as `serialize` in

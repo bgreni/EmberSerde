@@ -81,6 +81,7 @@ from emberserde.native_enum import (
     case_arity,
     case_count,
     is_native_enum,
+    is_plain_enum,
 )
 from emberserde.struct_modifiers import (
     DenyUnknownFields,
@@ -286,21 +287,10 @@ comptime _is_native[T: AnyType] = is_native_enum[T] and not conforms_to(
 )
 
 
-# A native enum none of whose cases has a payload: a protobuf enum.
-def _is_plain_enum[T: AnyType]() -> Bool:
-    comptime if _is_native[T]:
-        comptime for i in range(case_count[T]):
-            comptime if case_arity[T, i] != 0:
-                return False
-        return True
-    else:
-        return False
-
-
 def _desc_of[T: AnyType](enc: Int) -> Desc:
     comptime if conforms_to(T, ProtoType):
         return downcast[T, ProtoType].proto_desc(enc)
-    elif _is_plain_enum[T]():
+    elif is_plain_enum[T] and not conforms_to(T, Deserializable):
         return _scalar_desc(_M_VARINT)
     elif _is_native[T]:
         var arms = List[Int]()
@@ -1671,19 +1661,16 @@ struct ProtoDeserializer[origin: MutOrigin](Deserializer):
             depth=depth,
         )
 
+    def expect_unit_variant[
+        T: AnyType, names: List[String]
+    ](mut self) raises DeserializationError -> Int:
+        return Int(self._scalar[DType.uint64](_ENC_VARINT))
+
     # The last member seen wins, and switching members clears the old one:
     # the payload is the trailing run of that member's occurrences.
     def begin_enum[
         T: AnyType, arm_names: List[String]
     ](mut self) raises DeserializationError -> Self.EnumType:
-        comptime if _is_plain_enum[T]():
-            return ProtoEnumDe(
-                buf=self.buf,
-                idx=Int(self._scalar[DType.uint64](_ENC_VARINT)),
-                payload=[],
-                enc=self.enc,
-                depth=self.depth,
-            )
         var numbers: List[Int]
         var cands: List[Occ]
         var depth: Int
@@ -1939,9 +1926,6 @@ struct ProtoEnumDe[origin: MutOrigin](EnumDerState):
 
     def variant_index(mut self) raises DeserializationError -> Int:
         return self.idx
-
-    def expect_unit(mut self) raises DeserializationError:
-        pass
 
     def expect_payload[T: AnyType](mut self) raises DeserializationError -> T:
         var sub = ProtoDeserializer[Self.origin].of_field(

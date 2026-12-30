@@ -518,11 +518,10 @@ numeric width. The state structs are bound by `SeqSerState`, `MapSerState`,
 counterparts; the framework drives them (`serialize_element`,
 `serialize_field`, `expect_field_index`, `end`, ...).
 
-An `enum`'s case goes through `serialize_unit_variant` and
-`EnumDerState.expect_unit`, which default to an empty tuple as the payload.
-Override both to write such a case as its bare name, and have `begin_enum`
-accept only that when `is_plain_enum[T]`. `resolve_variant` turns a tag into the
-index.
+An `enum`'s case is a string by default, and needs nothing from a format. One
+that goes by position can write the index instead, with
+`serialize_unit_variant` and `expect_unit_variant`. For a `union` or `Variant`,
+`resolve_variant` turns a tag into the index.
 
 Two methods on the traits are **framework drivers, not hooks**:
 `serialize_struct` and `expect_struct` hold the reflection, rename, skip, and

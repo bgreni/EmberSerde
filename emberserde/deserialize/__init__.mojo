@@ -15,6 +15,7 @@ from emberserde.field_meta import (
     has_unique_wire_names,
     is_skipped,
 )
+from emberserde.native_enum import resolve_variant
 from emberserde.struct_modifiers import (
     DenyUnknownFields,
     count_struct_annotations,
@@ -383,11 +384,6 @@ trait EnumDerState(Deinitable):
     def expect_payload[T: AnyType](mut self) raises DeserializationError -> T:
         ...
 
-    # In `expect_payload`'s place for a case of a native `enum`: the read
-    # side of `serialize_unit_variant`, with a matching default.
-    def expect_unit(mut self) raises DeserializationError:
-        _ = self.expect_payload[Tuple[]]()
-
     def end(mut self) raises DeserializationError:
         ...
 
@@ -443,6 +439,13 @@ trait Deserializer:
         field_count: Int
     ](mut self) raises DeserializationError -> Self.TupleType:
         ...
+
+    # The read side of `Serializer.serialize_unit_variant`: the index in
+    # `names` of a native `enum`'s case.
+    def expect_unit_variant[
+        T: AnyType, names: List[String]
+    ](mut self) raises DeserializationError -> Int:
+        return resolve_variant[T, names](self.expect_string())
 
     # Externally-tagged sum type. `arm_names` are the variant's arm type names,
     # or a native `enum`/`union`'s case names, in declaration order (the impl
