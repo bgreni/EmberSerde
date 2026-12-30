@@ -436,5 +436,61 @@ def test_conformance() raises:
     assert_true(conforms_to(JsonDeserializer[MutAnyOrigin], Deserializer))
 
 
+@fieldwise_init
+struct FourFields(Copyable, Defaultable, Movable):
+    var a: Int
+    var b: Optional[Int]
+    var c: Int
+    var d: Optional[Int]
+
+    def __init__(out self):
+        self = Self(-1, None, -1, None)
+
+
+# Keys are tried in declaration order first. Whichever key breaks the order,
+# the result is the one the wire spells.
+def test_fields_in_every_order() raises:
+    var names = ["a", "b", "c", "d"]
+    for order in range(256):
+        var o = [order & 3, order >> 2 & 3, order >> 4 & 3, order >> 6 & 3]
+        for count in range(5):
+            var seen = [False, False, False, False]
+            var repeated = False
+            var doc = String("{")
+            for k in range(count):
+                repeated |= seen[o[k]]
+                seen[o[k]] = True
+                doc += '"' + String(names[o[k]]) + '":' + String(o[k]) + ","
+                doc += '"unknown":[{"a":9}],' if k == order % 5 else ""
+            doc += '"last":0}'
+            if repeated or not (seen[0] and seen[2]):
+                with assert_raises():
+                    _ = from_json[FourFields](doc)
+                continue
+            var r = from_json[FourFields](doc)
+            assert_equal(r.a, 0, doc)
+            assert_equal(r.b.or_else(-1), 1 if seen[1] else -1, doc)
+            assert_equal(r.c, 2, doc)
+            assert_equal(r.d.or_else(-1), 3 if seen[3] else -1, doc)
+
+
+@fieldwise_init
+struct Nested(Copyable, Defaultable, Movable):
+    var kids: List[Nested]
+    var v: Int
+
+    def __init__(out self):
+        self = Self(List[Nested](), 0)
+
+
+# `kids` comes in order and the key after it does not. Were `kids` read again
+# for that, each level would double the work.
+def test_broken_order_reads_nothing_twice() raises:
+    var doc = String('{"kids":[],"v":1}')
+    for _ in range(50):
+        doc = '{"kids":[' + doc + '],"unknown":0,"v":1}'
+    assert_equal(from_json[Nested](doc).v, 1)
+
+
 def main() raises:
     TestSuite.discover_tests[__functions_in_module()]().run()

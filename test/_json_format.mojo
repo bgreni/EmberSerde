@@ -499,7 +499,19 @@ struct JsonMapDe[origin: MutOrigin, repeat: RepeatPolicy](MapDerState):
 
 @fieldwise_init
 struct JsonStructDe[origin: MutOrigin, repeat: RepeatPolicy](StructDerState):
+    comptime predicts_fields = True
     var cursor: Pointer[TextCursor, Self.origin]
+
+    def at_field[T: AnyType, i: Int](mut self) -> Bool:
+        var start = self.cursor[].pos
+        try:
+            var field = self.expect_field_index[T]()
+            if field and field.value() == i:
+                return True
+        except:
+            pass  # `expect_field_index` meets the same error, and raises it.
+        self.cursor[].pos = start
+        return False
 
     def expect_field_index[
         T: AnyType
