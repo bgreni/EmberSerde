@@ -166,13 +166,16 @@ def main() raises:
 ```
 
 Under the hood `serialize` is a `comptime` branch: a type's own
-`Serializable` impl if it has one, otherwise the reflection default that walks
-the struct's fields and calls `begin_struct` / `serialize_field`:
+`Serializable` impl if it has one, then the case of an `enum` or `union`,
+otherwise the reflection default that walks the struct's fields and calls
+`begin_struct` / `serialize_field`:
 
 ```mojo
 def serialize[T: AnyType, //](value: T, mut s: Some[Serializer]) raises SerializationError:
     comptime if conforms_to(T, Serializable):
         value.serialize(s)
+    elif is_enum[T] or is_union[T]:
+        _serialize_enum(value, s)
     else:
         s.serialize_struct(value)
 ```

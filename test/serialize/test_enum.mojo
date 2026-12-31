@@ -10,7 +10,7 @@ from _xml_format import XmlAttr, XmlMixed, XmlText, to_xml
 from emberserde import RenameAll, Serializable, Serializer
 from emberserde.error import SerializationError
 from emberserde.field import Rename
-from emberserde.native_enum import _all_unique, case_names
+from emberserde.enums import _all_unique, case_names
 
 
 @fieldwise_init
@@ -103,7 +103,7 @@ union Shape(Copyable, Writable):
     case tint(Color)
 
 
-def test_native_enum_case() raises:
+def test_enum_case() raises:
     var c = Color.dark_blue
     assert_equal(debug_string(c), '"darkBlue"')
     assert_equal(to_json(c), '"darkBlue"')
@@ -158,14 +158,14 @@ struct Swatch(Copyable):
 
 
 # Neither format has any code for enums: a case is a string.
-def test_native_enum_as_a_string() raises:
+def test_enum_as_a_string() raises:
     var s = Swatch(.dark_blue, 1)
     var rows: List[Swatch] = [s.copy()]
     assert_equal(to_csv(rows), "color,n\ndarkBlue,1\n")
     assert_equal(to_toml(s), 'color = "darkBlue"\nn = 1\n')
 
 
-def test_native_enum_as_map_key() raises:
+def test_enum_as_map_key() raises:
     var m: Dict[Color, Int] = {Color.red: 1, Color.dark_blue: 2}
     assert_equal(debug_string(m), '{"red": 1, "darkBlue": 2}')
     assert_equal(to_json(m), '{"red":1,"darkBlue":2}')
@@ -194,7 +194,7 @@ def test_colliding_case_names_are_found() raises:
     assert_false(_all_unique(case_names[Colliding]()))
 
 
-def test_native_enum_as_variant_arm() raises:
+def test_enum_as_variant_arm() raises:
     assert_equal(
         to_json(Variant[Int64, Color](Color.red)), '{"test_enum.Color":"red"}'
     )
@@ -229,7 +229,7 @@ struct Page:
     var body: Color
 
 
-def test_native_enum_as_xml_attribute_and_text() raises:
+def test_enum_as_xml_attribute_and_text() raises:
     assert_equal(
         to_xml(Page(.dark_blue, .red)),
         '<Page color="darkBlue">red</Page>',

@@ -192,9 +192,9 @@ trait Serializer:
     ](mut self) raises SerializationError -> Self.TupleType:
         ...
 
-    # Externally-tagged sum type: a `Variant`, or a native `union`. `T` is the
+    # Externally-tagged sum type: a `Variant`, or a `union`. `T` is the
     # enum type; `variant` is the active arm's tag (a struct-level `Rename`,
-    # or its canonical type name as the fallback; a native case's name);
+    # or its canonical type name as the fallback; a `union`'s case name);
     # `idx` is the arm's position (the discriminant a binary format
     # would write). Self-describing formats key on `variant`; non-self-
     # describing formats key on `idx`. `idx` is the stable default for real
@@ -206,7 +206,7 @@ trait Serializer:
     ](mut self, idx: UInt32) raises SerializationError -> Self.EnumType:
         ...
 
-    # A case of a native `enum`: its name, as a string. A format whose reader
+    # A case of an `enum`: its name, as a string. A format whose reader
     # goes by position can write `idx` instead, along with
     # `Deserializer.expect_unit_variant`.
     def serialize_unit_variant[

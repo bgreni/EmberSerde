@@ -15,7 +15,7 @@ from emberserde.field_meta import (
     has_unique_wire_names,
     is_skipped,
 )
-from emberserde.native_enum import resolve_variant
+from emberserde.enums import resolve_variant
 from emberserde.struct_modifiers import (
     DenyUnknownFields,
     count_struct_annotations,
@@ -336,12 +336,10 @@ trait MapDerState(Deinitable):
 
 
 trait StructDerState(Deinitable):
-    # Whether `at_field` is worth asking: a format that can tell cheaply that
-    # the next key is a given field's sets it.
-    comptime predicts_fields: Bool = False
-
     # Whether field `i`'s key comes next. True consumes the key; False leaves
-    # it to be asked about again, or read by `expect_field_index`.
+    # it to be asked about again, or read by `expect_field_index`. For a
+    # format that can tell cheaply; any other never says so.
+    @always_inline
     def at_field[T: AnyType, i: Int](mut self) -> Bool:
         return False
 
@@ -441,14 +439,14 @@ trait Deserializer:
         ...
 
     # The read side of `Serializer.serialize_unit_variant`: the index in
-    # `names` of a native `enum`'s case.
+    # `names` of an `enum`'s case.
     def expect_unit_variant[
         T: AnyType, names: List[String]
     ](mut self) raises DeserializationError -> Int:
         return resolve_variant[T, names](self.expect_string())
 
     # Externally-tagged sum type. `arm_names` are the variant's arm type names,
-    # or a native `enum`/`union`'s case names, in declaration order (the impl
+    # or a `union`'s case names, in declaration order (the impl
     # supplies them since `reflect` cannot enumerate either); the format maps
     # the wire tag to a position in this list (`resolve_variant`), surfaced
     # via `EnumDerState.variant_index`. A comptime
@@ -521,18 +519,17 @@ def deserialize_struct[
         # Fields in declaration order, each at its own place in the code. The
         # first key that breaks the order goes to the loop below, which keeps
         # what was read: nothing is ever read twice.
-        comptime if type_of(st).predicts_fields:
-            var ordered = True
-            comptime for i in range(r.field_count()):
-                comptime if not is_skipped[T, i]():
-                    if ordered:
-                        if st.at_field[T, i]():
-                            current = i
-                            seen.add[i]()
-                            _read_field[T, i](st, result)
-                            current = -1
-                        else:
-                            ordered = _fill_if_missing[T, i]()
+        var ordered = True
+        comptime for i in range(r.field_count()):
+            comptime if not is_skipped[T, i]():
+                if ordered:
+                    if st.at_field[T, i]():
+                        current = i
+                        seen.add[i]()
+                        _read_field[T, i](st, result)
+                        current = -1
+                    else:
+                        ordered = _fill_if_missing[T, i]()
         while True:
             var field = st.expect_field_index[T]()
             if not field:

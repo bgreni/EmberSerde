@@ -17,11 +17,12 @@ from emberserde.error import DeserializationError, DerErrorKind
 from emberserde.field_meta import _all_unique, _eq_static, apply_rename_all
 
 
-# Whether `T` is declared with `enum` or `union`. `Optional`, which is only
-# `EnumLike`, is not.
-comptime is_native_enum[T: AnyType] = conforms_to(T, __Enum) or conforms_to(
-    T, __Union
-)
+# Whether `T` is declared with `enum`, so that no case has a payload.
+comptime is_enum[T: AnyType] = conforms_to(T, __Enum)
+
+# Whether `T` is declared with `union`. It is tagged like a `Variant`
+# whatever its cases hold.
+comptime is_union[T: AnyType] = conforms_to(T, __Union)
 
 # Each case's payload, a `Tuple` of its elements, by case index.
 comptime _Payloads[T: AnyType] = TypeList[
@@ -43,11 +44,6 @@ comptime case_arity[T: AnyType, i: Int] = _Elements[T, i].length
 comptime CaseValue[T: AnyType, i: Int]: AnyType = _Elements[T, i][0] if (
     case_arity[T, i] == 1
 ) else _Payloads[T][i]
-
-
-# Whether `T` is declared with `enum`, so that no case has a payload. A
-# `union` is tagged like a `Variant` whatever its cases hold.
-comptime is_plain_enum[T: AnyType] = conforms_to(T, __Enum)
 
 
 # The wire names of `T`'s cases, in declaration order: the declared name,
@@ -86,7 +82,7 @@ def resolve_variant[
     comptime for i in range(len(names)):
         if _eq_static[get_static_string[names[i]]()](tag):
             return i
-    comptime if is_native_enum[T]:
+    comptime if is_enum[T] or is_union[T]:
         raise _unknown_variant(tag)
     else:
         return -1
@@ -95,7 +91,9 @@ def resolve_variant[
 # The index of `v`'s active case.
 @always_inline
 def active_case[T: AnyType](v: T) -> Int:
-    comptime assert conforms_to(T, EnumLike), "active_case takes a native enum"
+    comptime assert conforms_to(
+        T, EnumLike
+    ), "active_case takes an enum or a union"
     return v._get_enum_discriminant()
 
 
@@ -104,7 +102,7 @@ def active_case[T: AnyType](v: T) -> Int:
 def unsafe_case_value[
     T: AnyType, i: Int
 ](ref v: T) -> ref[origin_of(v)._subtree] CaseValue[T, i]:
-    comptime assert conforms_to(T, EnumLike), "a native enum"
+    comptime assert conforms_to(T, EnumLike), "an enum or a union"
     ref payload = v._unsafe_get_enum_payload[i]()
     comptime if case_arity[T, i] == 1:
         return rebind[CaseValue[T, i]](
@@ -116,13 +114,13 @@ def unsafe_case_value[
 
 @always_inline
 def make_unit_case[T: AnyType, i: Int]() -> T:
-    comptime assert conforms_to(T, __Enum), "a union's case is `make_case`'s"
+    comptime assert is_enum[T], "a union's case is `make_case`'s"
     return T.__enum_init[i]()
 
 
 @always_inline
 def make_case[T: AnyType, i: Int](var value: CaseValue[T, i], out result: T):
-    comptime assert conforms_to(T, __Union), "an enum's case has no payload"
+    comptime assert is_union[T], "an enum's case has no payload"
     comptime assert conforms_to(
         CaseValue[T, i], Movable
     ), "union payloads must be Movable"

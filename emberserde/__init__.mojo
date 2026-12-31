@@ -57,14 +57,14 @@ from .field_meta import (
     next_wire_field,
     wire_field_names,
 )
-from .native_enum import (
+from .enums import (
     CaseValue,
     active_case,
     case_arity,
     case_count,
     case_names,
-    is_native_enum,
-    is_plain_enum,
+    is_enum,
+    is_union,
     resolve_variant,
 )
 from .struct_modifiers import (

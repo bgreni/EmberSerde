@@ -23,12 +23,12 @@ from emberserde.deserialize import (
     _validate_struct,
 )
 from emberserde.error import DeserializationError, DerErrorKind
-from emberserde.native_enum import (
+from emberserde.enums import (
     CaseValue,
     case_count,
     checked_case_names,
-    is_native_enum,
-    is_plain_enum,
+    is_enum,
+    is_union,
     make_case,
     make_unit_case,
 )
@@ -482,8 +482,10 @@ __extension Tuple(Deserializable):
         comptime assert Self.Ts.all_conforms_to[
             Movable
         ](), "Tuple deserialize requires Movable elements"
-        # Only the first `filled` elements are initialized, so an error
-        # destroys just those.
+        # SAFETY: exactly the first `filled` elements are initialized. The count
+        # goes up right after each write, and only reading an element or `end`
+        # can raise, so an error destroys those and no others, and without one
+        # all of them are there to take.
         var result = MaybeUninit[Self]()
         var filled = 0
         try:
@@ -534,34 +536,36 @@ __extension ArcPointer(Deserializable):
         return Self(emberserde.deserialize.deserialize[Self.T](d))
 
 
-# A type declared with `enum` or `union`. The index is only ever compared, so
-# one off the wire that names no case cannot become a value.
-def _deserialize_native_enum[
+# The index is only ever compared, here and in `_deserialize_union`, so one off
+# the wire that names no case cannot become a value.
+def _deserialize_enum[
     T: Deinitable
 ](mut d: Some[Deserializer], out result: T) raises DeserializationError:
-    comptime names = checked_case_names[T]()
-    comptime if is_plain_enum[T]:
-        var idx = d.expect_unit_variant[T, names]()
-        comptime for i in range(case_count[T]):
-            if idx == i:
-                result = make_unit_case[T, i]()
-                _validate_struct[T](result)
-                return
-        raise _unknown_index(idx)
-    else:
-        var st = d.begin_enum[T, names]()
-        var idx = st.variant_index()
-        comptime for i in range(case_count[T]):
-            if idx == i:
-                comptime assert conforms_to(
-                    CaseValue[T, i], Base
-                ), "union payloads must be Movable & Deinitable"
-                var value = st.expect_payload[downcast[CaseValue[T, i], Base]]()
-                st.end()
-                result = make_case[T, i](rebind_var[CaseValue[T, i]](value^))
-                _validate_struct[T](result)
-                return
-        raise _unknown_index(idx)
+    var idx = d.expect_unit_variant[T, checked_case_names[T]()]()
+    comptime for i in range(case_count[T]):
+        if idx == i:
+            result = make_unit_case[T, i]()
+            _validate_struct[T](result)
+            return
+    raise _unknown_index(idx)
+
+
+def _deserialize_union[
+    T: Deinitable
+](mut d: Some[Deserializer], out result: T) raises DeserializationError:
+    var st = d.begin_enum[T, checked_case_names[T]()]()
+    var idx = st.variant_index()
+    comptime for i in range(case_count[T]):
+        if idx == i:
+            comptime assert conforms_to(
+                CaseValue[T, i], Base
+            ), "union payloads must be Movable & Deinitable"
+            var value = st.expect_payload[downcast[CaseValue[T, i], Base]]()
+            st.end()
+            result = make_case[T, i](rebind_var[CaseValue[T, i]](value^))
+            _validate_struct[T](result)
+            return
+    raise _unknown_index(idx)
 
 
 # Lives here, after the extensions, for the same reason as `serialize` in
@@ -571,8 +575,10 @@ def deserialize[
 ](mut d: Some[Deserializer]) raises DeserializationError -> T:
     comptime if conforms_to(T, Deserializable):
         return T.deserialize(d)
-    elif is_native_enum[T] and conforms_to(T, Deinitable):
-        return _deserialize_native_enum[T](d)
+    elif is_enum[T] and conforms_to(T, Deinitable):
+        return _deserialize_enum[T](d)
+    elif is_union[T] and conforms_to(T, Deinitable):
+        return _deserialize_union[T](d)
     elif conforms_to(T, Deinitable):
         return d.expect_struct[T]()
     else:

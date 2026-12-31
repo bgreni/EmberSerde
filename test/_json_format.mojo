@@ -51,7 +51,7 @@ from emberserde.error import (
     DerErrorKind,
 )
 from emberserde.field_meta import field_index
-from emberserde.native_enum import is_plain_enum, resolve_variant
+from emberserde.enums import is_enum, resolve_variant
 from emberserde.utils import Base
 from _text_utils import TextCursor, is_number_char, write_quoted
 
@@ -471,7 +471,7 @@ struct JsonMapDe[origin: MutOrigin, repeat: RepeatPolicy](MapDerState):
     def expect_key[T: AnyType](mut self) raises DeserializationError -> T:
         self.cursor[].skip_ws()
         comptime if reflect[T].base_name() == "String" or (
-            is_plain_enum[T] and not conforms_to(T, Deserializable)
+            is_enum[T] and not conforms_to(T, Deserializable)
         ):
             var sub = JsonDeserializer[Self.origin, Self.repeat](
                 cursor=self.cursor
@@ -501,7 +501,6 @@ struct JsonMapDe[origin: MutOrigin, repeat: RepeatPolicy](MapDerState):
 
 @fieldwise_init
 struct JsonStructDe[origin: MutOrigin, repeat: RepeatPolicy](StructDerState):
-    comptime predicts_fields = True
     var cursor: Pointer[TextCursor, Self.origin]
 
     def at_field[T: AnyType, i: Int](mut self) -> Bool:

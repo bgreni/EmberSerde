@@ -125,7 +125,7 @@ def _is[T: Writable](got: T, expected: StringSpan) raises:
     assert_equal(String(got), String(expected))
 
 
-def test_native_enum_case() raises:
+def test_enum_case() raises:
     _is(from_debug[Color]('"darkBlue"'), "Color.dark_blue")
     _is(from_json[Color]('"darkBlue"'), "Color.dark_blue")
     _is(from_xml[Color]("<c>darkBlue</c>"), "Color.dark_blue")
@@ -144,7 +144,7 @@ struct Swatch(Copyable, Writable):
 
 
 # Neither format has any code for enums: a case is a string.
-def test_native_enum_as_a_string() raises:
+def test_enum_as_a_string() raises:
     _is(
         from_csv[List[Swatch]]("color,n\ndarkBlue,1\n"),
         "[Swatch(color=Color.dark_blue, n=1)]",
@@ -276,8 +276,8 @@ struct Canvas(Defaultable, Movable, Writable):
         self.last = None
 
 
-def test_native_enum_fields() raises:
-    # In declaration order, which `JsonStructDe` predicts, and out of it.
+def test_enum_fields() raises:
+    # In declaration order, which `JsonStructDe.at_field` finds, and out of it.
     for json in [
         (
             '{"color":"darkBlue","shapes":[{"empty":[]},{"circle":2}],'
@@ -421,7 +421,7 @@ def test_type_level_check_runs() raises:
     assert_true("InvalidValue" in _error[Checked]('{"n":3}'))
 
 
-def test_native_enum_as_variant_arm() raises:
+def test_enum_as_variant_arm() raises:
     var r = from_json[Variant[Int64, Color]]('{"test_enum.Color":"darkBlue"}')
     _is(r.unsafe_get[Color](), "Color.dark_blue")
 
@@ -451,7 +451,7 @@ struct Page(Movable, Writable):
     var body: Color
 
 
-def test_native_enum_as_xml_attribute_and_text() raises:
+def test_enum_as_xml_attribute_and_text() raises:
     _is(
         from_xml[Page]('<Page color="darkBlue">red</Page>'),
         "Page(color=Color.dark_blue, body=Color.red)",

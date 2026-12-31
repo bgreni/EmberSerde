@@ -23,9 +23,9 @@
 #     is not itself a struct field (a nested list, a list element, the root)
 #     is boxed in a message holding it as field 1 (a `Variant`'s arm i as
 #     field i + 1). Tuples are messages with fields 1..n.
-#   * A native `enum` (or a `union` without payloads) is a protobuf enum, the
-#     varint of its case's index; any other `union` is read and written like
-#     a `Variant`, a case without a payload as an empty message.
+#   * An `enum` is a protobuf enum, the varint of its case's index; a `union`
+#     is read and written like a `Variant`, a case without a payload as an
+#     empty message.
 #   * Fields are written in field-number order, then the unknown fields.
 #
 # Reading follows upb wherever the spec leaves room: a field of the wrong
@@ -76,12 +76,12 @@ from emberserde.error import (
 )
 from emberserde.field import Default
 from emberserde.field_meta import count_annotations, field_annotations
-from emberserde.native_enum import (
+from emberserde.enums import (
     CaseValue,
     case_arity,
     case_count,
-    is_native_enum,
-    is_plain_enum,
+    is_enum,
+    is_union,
 )
 from emberserde.struct_modifiers import (
     DenyUnknownFields,
@@ -281,8 +281,8 @@ trait ProtoMap:
         ...
 
 
-# A native enum that the framework reads, not its own `Deserializable`.
-comptime _is_native[T: AnyType] = is_native_enum[T] and not conforms_to(
+# A `union` that the framework reads, not its own `Deserializable`.
+comptime _is_union[T: AnyType] = is_union[T] and not conforms_to(
     T, Deserializable
 )
 
@@ -290,9 +290,9 @@ comptime _is_native[T: AnyType] = is_native_enum[T] and not conforms_to(
 def _desc_of[T: AnyType](enc: Int) -> Desc:
     comptime if conforms_to(T, ProtoType):
         return downcast[T, ProtoType].proto_desc(enc)
-    elif is_plain_enum[T] and not conforms_to(T, Deserializable):
+    elif is_enum[T] and not conforms_to(T, Deserializable):
         return _scalar_desc(_M_VARINT)
-    elif _is_native[T]:
+    elif _is_union[T]:
         var arms = List[Int]()
         comptime for i in range(case_count[T]):
             arms.append(_desc_of[CaseValue[T, i]](enc).mask)
@@ -513,7 +513,7 @@ def _check_arm[
 ) raises DeserializationError:
     comptime if conforms_to(T, ProtoOneofArms):
         downcast[T, ProtoOneofArms].check_arm(arm, buf, run^, enc, depth)
-    elif _is_native[T]:
+    elif _is_union[T]:
         comptime for i in range(case_count[T]):
             if arm == i:
                 return _discard[CaseValue[T, i]](buf, run^, enc, depth)
@@ -1688,8 +1688,8 @@ struct ProtoDeserializer[origin: MutOrigin](Deserializer):
             )
             depth = self._nested()
         comptime assert (
-            conforms_to(T, ProtoOneofArms) or _is_native[T]
-        ), "begin_enum is only reached for a Variant or a native enum"
+            conforms_to(T, ProtoOneofArms) or _is_union[T]
+        ), "begin_enum is only reached for a Variant or a union"
         if not cands:
             raise _absent()
         var last = cands[len(cands) - 1].number
