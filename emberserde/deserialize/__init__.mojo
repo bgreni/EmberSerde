@@ -15,6 +15,7 @@ from emberserde.field_meta import (
     has_unique_wire_names,
     is_skipped,
 )
+from emberserde.enums import resolve_variant
 from emberserde.struct_modifiers import (
     DenyUnknownFields,
     count_struct_annotations,
@@ -159,6 +160,7 @@ def _apply_transform[
 
 # Field `i`'s next value off the wire: through its `Transform` when it
 # carries one, else as the field's own type.
+@always_inline
 def _read_value[
     T: AnyType, i: Int
 ](
@@ -183,6 +185,7 @@ def _read_value[
 
 
 # Reads field `i` into `t`, replacing what it held.
+@always_inline
 def _read_field[
     T: AnyType, i: Int
 ](mut st: Some[StructDerState], mut t: T) raises DeserializationError:
@@ -333,6 +336,13 @@ trait MapDerState(Deinitable):
 
 
 trait StructDerState(Deinitable):
+    # Whether field `i`'s key comes next. True consumes the key; False leaves
+    # it to be asked about again, or read by `expect_field_index`. For a
+    # format that can tell cheaply; any other never says so.
+    @always_inline
+    def at_field[T: AnyType, i: Int](mut self) -> Bool:
+        return False
+
     # The declaration index (position in `reflect[T]`'s fields) of the next
     # field on the wire, or `None` when the struct has no more fields (without
     # consuming the closing delimiter — that is `end`'s job). An index rather
@@ -428,10 +438,18 @@ trait Deserializer:
     ](mut self) raises DeserializationError -> Self.TupleType:
         ...
 
-    # Externally-tagged sum type. `arm_names` are the variant's arm type names
-    # in declaration order (the impl supplies them since `reflect` cannot
-    # enumerate variant arms); the format maps the wire tag to a position in
-    # this list, surfaced via `EnumDerState.variant_index`. A comptime
+    # The read side of `Serializer.serialize_unit_variant`: the index in
+    # `names` of an `enum`'s case.
+    def expect_unit_variant[
+        T: AnyType, names: List[String]
+    ](mut self) raises DeserializationError -> Int:
+        return resolve_variant[T, names](self.expect_string())
+
+    # Externally-tagged sum type. `arm_names` are the variant's arm type names,
+    # or a `union`'s case names, in declaration order (the impl
+    # supplies them since `reflect` cannot enumerate either); the format maps
+    # the wire tag to a position in this list (`resolve_variant`), surfaced
+    # via `EnumDerState.variant_index`. A comptime
     # parameter — mirroring the serialize side — so name-tagged formats can
     # intern the candidates instead of heap-building a list per value.
     def begin_enum[
@@ -498,6 +516,20 @@ def deserialize_struct[
     # values), so only a failure inside a value gets its name prepended.
     var current = -1
     try:
+        # Fields in declaration order, each at its own place in the code. The
+        # first key that breaks the order goes to the loop below, which keeps
+        # what was read: nothing is ever read twice.
+        var ordered = True
+        comptime for i in range(r.field_count()):
+            comptime if not is_skipped[T, i]():
+                if ordered:
+                    if st.at_field[T, i]():
+                        current = i
+                        seen.add[i]()
+                        _read_field[T, i](st, result)
+                        current = -1
+                    else:
+                        ordered = _fill_if_missing[T, i]()
         while True:
             var field = st.expect_field_index[T]()
             if not field:

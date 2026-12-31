@@ -166,13 +166,16 @@ def main() raises:
 ```
 
 Under the hood `serialize` is a `comptime` branch: a type's own
-`Serializable` impl if it has one, otherwise the reflection default that walks
-the struct's fields and calls `begin_struct` / `serialize_field`:
+`Serializable` impl if it has one, then the case of an `enum` or `union`,
+otherwise the reflection default that walks the struct's fields and calls
+`begin_struct` / `serialize_field`:
 
 ```mojo
 def serialize[T: AnyType, //](value: T, mut s: Some[Serializer]) raises SerializationError:
     comptime if conforms_to(T, Serializable):
         value.serialize(s)
+    elif is_enum[T] or is_union[T]:
+        _serialize_enum(value, s)
     else:
         s.serialize_struct(value)
 ```
@@ -419,10 +422,22 @@ the field was written in.
 
 ### Enums
 
-Mojo has no native enums; `Variant` fills the role and is externally tagged
-on the wire. Put a `Rename` on each arm's struct for a stable tag, otherwise
-the tag falls back to the arm's canonical type name (which embeds module paths and
-stdlib spellings, so treat that as debug-only).
+Types declared with `enum` or `union` need no conformance. An `enum` is its
+case's name; a `union` is externally tagged, whatever its case holds: the only
+element, else a tuple of all of them. A case is spelled as declared, or under
+the type's `RenameAll`; two cases with one name fail the build.
+
+```mojo
+@__annotation(RenameAll(.KebabCase))
+union Shape:
+    case not_drawn()              # wire: {"not-drawn":[]}
+    case circle(Float64)          # wire: {"circle":1.5}
+    case rect(Float64, Float64)   # wire: {"rect":[3.0,4.0]}
+```
+
+`Variant` is tagged the same way, by arm. Put a `Rename` on each arm's struct
+for a stable tag, otherwise the tag falls back to the arm's canonical type name
+(which embeds module paths and stdlib spellings, so treat that as debug-only).
 
 ```mojo
 from std.utils import Variant
@@ -446,7 +461,7 @@ comptime Shape = Variant[Circle, Square]
 # wire: {"circle":{"radius":2.0}}
 ```
 
-Non-self-describing formats key on the arm *index* instead of the name.
+Non-self-describing formats key on the case or arm *index* instead of the name.
 
 ### Missing, unknown, and duplicate fields
 
@@ -477,7 +492,8 @@ at .inner.y: expected a number (TypeMismatch)
 Round-trip out of the box: `Bool`, `String`, `Int`, `Float64`, and every
 other `SIMD` scalar and vector, `Codepoint`, `ComplexSIMD`, `Optional`,
 `Variant`, `Tuple`, `List`, `Array`, `Set`, `Dict`, `Deque`, `LinkedList`,
-`Counter`, `OwnedPointer`, `ArcPointer`, and any plain struct via reflection.
+`Counter`, `OwnedPointer`, `ArcPointer`, any `enum` or `union`, and any plain
+struct via reflection.
 Recursive types work through `List[Self]`.
 
 Serialize-only, since they are non-owning views: `StringSlice`, `Pointer`,
@@ -504,6 +520,11 @@ numeric width. The state structs are bound by `SeqSerState`, `MapSerState`,
 `StructSerState`, `TupleSerState`, `EnumSerState` and their `*DerState`
 counterparts; the framework drives them (`serialize_element`,
 `serialize_field`, `expect_field_index`, `end`, ...).
+
+An `enum`'s case is a string by default, and needs nothing from a format. One
+that goes by position can write the index instead, with
+`serialize_unit_variant` and `expect_unit_variant`. For a `union` or `Variant`,
+`resolve_variant` turns a tag into the index.
 
 Two methods on the traits are **framework drivers, not hooks**:
 `serialize_struct` and `expect_struct` hold the reflection, rename, skip, and

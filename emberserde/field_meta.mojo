@@ -55,6 +55,20 @@ def is_skipped[T: AnyType, i: Int]() -> Bool:
     return count_annotations[T, i, Skip]() > 0
 
 
+# `declared`, the name of a field or case of `T`, under `T`'s `RenameAll`.
+def apply_rename_all[T: AnyType, declared: StaticString]() -> String:
+    comptime assert (
+        count_struct_annotations[T, RenameAll]() <= 1
+    ), "a type may carry at most one RenameAll"
+    comptime anns = struct_annotations[T]
+    comptime Ts = type_of(anns).Ts
+    comptime for j in range(Ts.length):
+        comptime if Ts[j] == RenameAll:
+            comptime policy = rebind[RenameAll](anns[j]).policy
+            return apply_rename_policy[policy](declared)
+    return String(declared)
+
+
 # The wire name field `i` serializes under. Precedence: a `Rename` >
 # the struct's `rename_all` policy > the declared name.
 def wire_name[T: AnyType, i: Int]() -> String:
@@ -68,16 +82,7 @@ def wire_name[T: AnyType, i: Int]() -> String:
             comptime name = rebind[Rename](anns[j]).name
             return String(name)
     comptime declared = reflect[T].field_names()[i]
-    comptime assert (
-        count_struct_annotations[T, RenameAll]() <= 1
-    ), "a struct may carry at most one RenameAll"
-    comptime sanns = struct_annotations[T]
-    comptime STs = type_of(sanns).Ts
-    comptime for j in range(STs.length):
-        comptime if STs[j] == RenameAll:
-            comptime policy = rebind[RenameAll](sanns[j]).policy
-            return apply_rename_policy[policy](declared)
-    return String(declared)
+    return apply_rename_all[T, declared]()
 
 
 # `wire_name` computed at comptime and interned in static memory, so
@@ -102,11 +107,15 @@ def wire_field_names[T: AnyType]() -> List[String]:
 # `expect_struct` comptime-assert on this so the collision fails the build,
 # like serde's derive does.
 def has_unique_wire_names[T: AnyType]() -> Bool:
-    var names = wire_field_names[T]()
-    for i in range(len(names)):
-        for j in range(i + 1, len(names)):
-            if names[i] == names[j]:
-                return False
+    return _all_unique(wire_field_names[T]())
+
+
+def _all_unique(names: List[String]) -> Bool:
+    var sorted = names.copy()
+    sort(sorted)
+    for i in range(1, len(sorted)):
+        if sorted[i - 1] == sorted[i]:
+            return False
     return True
 
 

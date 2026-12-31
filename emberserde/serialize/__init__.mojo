@@ -1,5 +1,6 @@
 from emberserde.utils import unimplemented, Base
 from std.builtin.rebind import downcast
+from std.collections.string.string_span import get_static_string
 from std.reflection import (
     reflect,
 )
@@ -191,9 +192,10 @@ trait Serializer:
     ](mut self) raises SerializationError -> Self.TupleType:
         ...
 
-    # Externally-tagged sum type. `T` is the enum type; `variant` is
-    # the active arm's tag (a struct-level `Rename`, or its canonical type
-    # name as the fallback); `idx` is the arm's position (the discriminant a binary format
+    # Externally-tagged sum type: a `Variant`, or a `union`. `T` is the
+    # enum type; `variant` is the active arm's tag (a struct-level `Rename`,
+    # or its canonical type name as the fallback; a `union`'s case name);
+    # `idx` is the arm's position (the discriminant a binary format
     # would write). Self-describing formats key on `variant`; non-self-
     # describing formats key on `idx`. `idx` is the stable default for real
     # formats — a fallback name tag embeds module paths and stdlib spellings,
@@ -203,6 +205,14 @@ trait Serializer:
         T: AnyType, variant: String
     ](mut self, idx: UInt32) raises SerializationError -> Self.EnumType:
         ...
+
+    # A case of an `enum`: its name, as a string. A format whose reader
+    # goes by position can write `idx` instead, along with
+    # `Deserializer.expect_unit_variant`.
+    def serialize_unit_variant[
+        T: AnyType, variant: String
+    ](mut self, idx: UInt32) raises SerializationError:
+        self.serialize_string(get_static_string[variant]())
 
     # FRAMEWORK DRIVER, not a format hook: this default body (and
     # `serialize_struct`'s) is the framework's logic riding on the trait for

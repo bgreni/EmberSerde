@@ -6,7 +6,15 @@ from std.memory import OwnedPointer, ArcPointer
 from std.reflection import reflect
 from std.utils import Variant
 from emberserde.serialize import Serializable, Serializer
-from emberserde.error import SerializationError
+from emberserde.error import SerializationError, SerErrorKind
+from emberserde.enums import (
+    active_case,
+    case_count,
+    checked_case_names,
+    is_enum,
+    is_union,
+    unsafe_case_value,
+)
 from emberserde.struct_modifiers import arm_tag
 
 
@@ -213,6 +221,29 @@ __extension Span(Serializable):
             st.end()
 
 
+# An `enum` is its case's name; a `union` is tagged like a `Variant`, but by
+# case name.
+def _serialize_enum[
+    T: AnyType, //
+](value: T, mut s: Some[Serializer]) raises SerializationError:
+    comptime names = checked_case_names[T]()
+    var active = active_case(value)
+    comptime for i in range(case_count[T]):
+        if active == i:
+            comptime if is_enum[T]:
+                s.serialize_unit_variant[T, names[i]](UInt32(i))
+            else:
+                var st = s.begin_enum[T, names[i]](UInt32(i))
+                st.serialize_payload(unsafe_case_value[T, i](value))
+                st.end()
+            return
+    # Only an open enum (`_enum_is_exhaustive = False`) gets here.
+    raise SerializationError(
+        String(t"enum value {active} is not a declared case"),
+        SerErrorKind.InvalidValue,
+    )
+
+
 # The dispatch lives here, after the extensions, not in `__init__`: an
 # `__extension` conformance is only kept when its declaring module gets loaded,
 # and when emberserde is reached solely through another precompiled package
@@ -223,5 +254,7 @@ def serialize[
 ](value: T, mut s: Some[Serializer]) raises SerializationError:
     comptime if conforms_to(T, Serializable):
         value.serialize(s)
+    elif is_enum[T] or is_union[T]:
+        _serialize_enum(value, s)
     else:
         s.serialize_struct(value)

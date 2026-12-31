@@ -7,6 +7,7 @@ from std.hash import HasherBuilder
 from std.memory import (
     OwnedPointer,
     ArcPointer,
+    MaybeUninit,
     forget_deinit,
     unsafe_uninit_move_n,
 )
@@ -19,8 +20,18 @@ from emberserde.deserialize import (
     Deserializable,
     Deserializer,
     SeqDerState,
+    _validate_struct,
 )
 from emberserde.error import DeserializationError, DerErrorKind
+from emberserde.enums import (
+    CaseValue,
+    case_count,
+    checked_case_names,
+    is_enum,
+    is_union,
+    make_case,
+    make_unit_case,
+)
 from emberserde.struct_modifiers import arm_tag
 from emberserde.utils import Base
 
@@ -129,10 +140,14 @@ __extension Variant(Deserializable):
                 var payload = st.expect_payload[AT]()
                 st.end()
                 return Self(payload^)
-        raise DeserializationError(
-            String(t"unknown variant index: {idx}"),
-            DerErrorKind.UnknownVariant,
-        )
+        raise _unknown_index(idx)
+
+
+@no_inline
+def _unknown_index(idx: Int) -> DeserializationError:
+    return DeserializationError(
+        String(t"unknown variant index: {idx}"), DerErrorKind.UnknownVariant
+    )
 
 
 __extension Codepoint(Deserializable):
@@ -465,16 +480,13 @@ __extension Tuple(Deserializable):
     ) raises DeserializationError -> Self:
         var state = d.begin_tuple[Self.__len__()]()
         comptime assert Self.Ts.all_conforms_to[
-            Defaultable
-        ](), "Tuple deserialize requires Defaultable elements"
-        comptime assert Self.Ts.all_conforms_to[
             Movable
         ](), "Tuple deserialize requires Movable elements"
-        var result = Self()
-
-        def dispose[idx: Int](var elt: Self.Ts[idx]) {imm}:
-            _ = rebind_var[downcast[Self.Ts[idx], Base]](elt^)
-
+        # SAFETY: exactly the first `filled` elements are initialized. The count
+        # goes up right after each write, and only reading an element or `end`
+        # can raise, so an error destroys those and no others, and without one
+        # all of them are there to take.
+        var result = MaybeUninit[Self]()
         var filled = 0
         try:
             comptime for i in range(Self.__len__()):
@@ -482,16 +494,23 @@ __extension Tuple(Deserializable):
                     Self.Ts[i], Base
                 ), "Tuple deserialize requires Movable, Deinitable elements"
                 comptime ET = downcast[Self.Ts[i], Base]
-                result[i] = state.expect_element[ET]()
+                Pointer(to=result.unsafe_ptr()[][i]).unsafe_bitcast[
+                    ET
+                ]().unsafe_write(state.expect_element[ET]())
                 filled += 1
 
             state.end()
         except e:
-            result^.deinit_with(dispose)
+            comptime for i in range(Self.__len__()):
+                if i < filled:
+                    Pointer(to=result.unsafe_ptr()[][i]).unsafe_bitcast[
+                        downcast[Self.Ts[i], Base]
+                    ]().unsafe_deinit_pointee()
+            result^.unsafe_forget()
             _prepend_index(e, filled)
             raise e^
 
-        return result^
+        return result^.unsafe_assume_init()
 
 
 __extension OwnedPointer(Deserializable):
@@ -517,6 +536,38 @@ __extension ArcPointer(Deserializable):
         return Self(emberserde.deserialize.deserialize[Self.T](d))
 
 
+# The index is only ever compared, here and in `_deserialize_union`, so one off
+# the wire that names no case cannot become a value.
+def _deserialize_enum[
+    T: Deinitable
+](mut d: Some[Deserializer], out result: T) raises DeserializationError:
+    var idx = d.expect_unit_variant[T, checked_case_names[T]()]()
+    comptime for i in range(case_count[T]):
+        if idx == i:
+            result = make_unit_case[T, i]()
+            _validate_struct[T](result)
+            return
+    raise _unknown_index(idx)
+
+
+def _deserialize_union[
+    T: Deinitable
+](mut d: Some[Deserializer], out result: T) raises DeserializationError:
+    var st = d.begin_enum[T, checked_case_names[T]()]()
+    var idx = st.variant_index()
+    comptime for i in range(case_count[T]):
+        if idx == i:
+            comptime assert conforms_to(
+                CaseValue[T, i], Base
+            ), "union payloads must be Movable & Deinitable"
+            var value = st.expect_payload[downcast[CaseValue[T, i], Base]]()
+            st.end()
+            result = make_case[T, i](rebind_var[CaseValue[T, i]](value^))
+            _validate_struct[T](result)
+            return
+    raise _unknown_index(idx)
+
+
 # Lives here, after the extensions, for the same reason as `serialize` in
 # `serialize/impls.mojo`.
 def deserialize[
@@ -524,6 +575,10 @@ def deserialize[
 ](mut d: Some[Deserializer]) raises DeserializationError -> T:
     comptime if conforms_to(T, Deserializable):
         return T.deserialize(d)
+    elif is_enum[T] and conforms_to(T, Deinitable):
+        return _deserialize_enum[T](d)
+    elif is_union[T] and conforms_to(T, Deinitable):
+        return _deserialize_union[T](d)
     elif conforms_to(T, Deinitable):
         return d.expect_struct[T]()
     else:

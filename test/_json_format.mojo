@@ -17,7 +17,6 @@
 # are tolerated rather than rejected.
 
 from std.builtin.rebind import rebind_var
-from std.collections.string.string_span import get_static_string
 from std.reflection import reflect
 from std.utils import Variant
 
@@ -52,6 +51,7 @@ from emberserde.error import (
     DerErrorKind,
 )
 from emberserde.field_meta import field_index
+from emberserde.enums import is_enum, resolve_variant
 from emberserde.utils import Base
 from _text_utils import TextCursor, is_number_char, write_quoted
 
@@ -470,7 +470,9 @@ struct JsonMapDe[origin: MutOrigin, repeat: RepeatPolicy](MapDerState):
 
     def expect_key[T: AnyType](mut self) raises DeserializationError -> T:
         self.cursor[].skip_ws()
-        comptime if reflect[T].base_name() == "String":
+        comptime if reflect[T].base_name() == "String" or (
+            is_enum[T] and not conforms_to(T, Deserializable)
+        ):
             var sub = JsonDeserializer[Self.origin, Self.repeat](
                 cursor=self.cursor
             )
@@ -500,6 +502,17 @@ struct JsonMapDe[origin: MutOrigin, repeat: RepeatPolicy](MapDerState):
 @fieldwise_init
 struct JsonStructDe[origin: MutOrigin, repeat: RepeatPolicy](StructDerState):
     var cursor: Pointer[TextCursor, Self.origin]
+
+    def at_field[T: AnyType, i: Int](mut self) -> Bool:
+        var start = self.cursor[].pos
+        try:
+            var field = self.expect_field_index[T]()
+            if field and field.value() == i:
+                return True
+        except:
+            pass  # `expect_field_index` meets the same error, and raises it.
+        self.cursor[].pos = start
+        return False
 
     def expect_field_index[
         T: AnyType
@@ -671,13 +684,10 @@ struct JsonDeserializer[
         self.cursor[].skip_ws()
         self.cursor[].expect_lit(":")
         self.cursor[].skip_ws()
-        var idx = -1
-        # `comptime for` over the interned candidates: no per-value list.
-        comptime for i in range(len(arm_names)):
-            comptime an = get_static_string[arm_names[i]]()
-            if idx == -1 and name == an:
-                idx = i
-        return JsonEnumDe[Self.origin, Self.repeat](cursor=self.cursor, idx=idx)
+        return JsonEnumDe[Self.origin, Self.repeat](
+            cursor=self.cursor,
+            idx=resolve_variant[T, arm_names](name),
+        )
 
     # Mirrors EmberJson's six `expect_*_bytes` parser entry points: one
     # validated skip, specialised by the kind the caller demands. The span
